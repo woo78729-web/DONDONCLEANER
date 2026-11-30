@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  downloadSuccessCardJpg,
+  canSharePreparedFile,
+  downloadPreparedFile,
+  prepareSuccessCardFile,
+  presentPreparedFile,
   shouldAutoDownloadSuccessCard,
 } from '../utils/captureElement';
 import {
@@ -10,11 +13,10 @@ import {
 import './schedule-calendar.css';
 
 export function ScheduleSuccessModal({ open, summary, onConfirm }) {
-  const modalRef = useRef(null);
-  const downloadButtonRef = useRef(null);
-  const captureTokenRef = useRef(0);
+  const preparedRef = useRef(null);
+  const [prepared, setPrepared] = useState(null);
   const [screenshotHint, setScreenshotHint] = useState('');
-  const [capturing, setCapturing] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const title = '預約完成';
 
   const rows = useMemo(
@@ -22,85 +24,87 @@ export function ScheduleSuccessModal({ open, summary, onConfirm }) {
     [summary],
   );
 
-  const captureScreenshot = useCallback(async ({ silent = false } = {}) => {
-    if (!summary) {
-      return false;
-    }
-
-    setCapturing(true);
-
-    try {
-      const success = await downloadSuccessCardJpg({
-        filename: buildScheduleSuccessScreenshotName(summary),
-        rows,
-        title,
-      });
-
-      if (!silent || success) {
-        setScreenshotHint(success
-          ? (shouldAutoDownloadSuccessCard()
-            ? '已自動下載截圖，可直接傳給客戶'
-            : '已產生截圖，可分享或下載給客戶')
-          : '無法自動下載，請再按一次「再次下載截圖」');
-      }
-
-      return success;
-    } catch {
-      setScreenshotHint('無法自動下載，請再按一次「再次下載截圖」');
-      return false;
-    } finally {
-      setCapturing(false);
-    }
-  }, [rows, summary, title]);
-
   useEffect(() => {
-    if (!open) {
-      setScreenshotHint('');
-      captureTokenRef.current += 1;
-    }
-  }, [open]);
-
-  useLayoutEffect(() => {
     if (!open || !summary) {
+      if (preparedRef.current?.url) {
+        URL.revokeObjectURL(preparedRef.current.url);
+      }
+      preparedRef.current = null;
+      setPrepared(null);
+      setScreenshotHint('');
+      setPreparing(false);
       return undefined;
     }
 
-    // 手機自動下載常卡住／被擋，改提示手動按按鈕
-    if (!shouldAutoDownloadSuccessCard()) {
-      setScreenshotHint('手機請按「再次下載截圖」傳給客戶');
-      downloadButtonRef.current?.focus?.();
-      return undefined;
-    }
-
-    const token = captureTokenRef.current + 1;
-    captureTokenRef.current = token;
     let cancelled = false;
+    setPreparing(true);
+    setScreenshotHint('正在準備圖檔...');
 
-    const run = async () => {
-      await new Promise((resolve) => {
-        window.requestAnimationFrame(() => {
-          window.requestAnimationFrame(resolve);
-        });
-      });
-
-      if (cancelled || captureTokenRef.current !== token || !modalRef.current) {
+    prepareSuccessCardFile({
+      filename: buildScheduleSuccessScreenshotName(summary),
+      rows,
+      title,
+    }).then((file) => {
+      if (cancelled) {
+        if (file?.url) {
+          URL.revokeObjectURL(file.url);
+        }
         return;
       }
 
-      const success = await captureScreenshot({ silent: true });
-
-      if (!cancelled && !success) {
-        downloadButtonRef.current?.focus?.();
+      if (!file) {
+        setPreparing(false);
+        setScreenshotHint('無法產生圖檔，請關閉後再試一次');
+        return;
       }
-    };
 
-    const timer = window.setTimeout(run, 120);
+      if (preparedRef.current?.url) {
+        URL.revokeObjectURL(preparedRef.current.url);
+      }
+      preparedRef.current = file;
+      setPrepared(file);
+      setPreparing(false);
+
+      if (shouldAutoDownloadSuccessCard()) {
+        downloadPreparedFile(file);
+        setScreenshotHint('已開始下載圖檔，可直接傳給客戶');
+        return;
+      }
+
+      setScreenshotHint('請點「再次下載截圖」，手機會跳出儲存或分享');
+    }).catch(() => {
+      if (!cancelled) {
+        setPreparing(false);
+        setScreenshotHint('無法產生圖檔，請關閉後再試一次');
+      }
+    });
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
-  }, [open, summary, captureScreenshot]);
+  }, [open, rows, summary, title]);
+
+  function handleDownloadClick(event) {
+    const file = preparedRef.current;
+
+    if (!file) {
+      event.preventDefault();
+      return;
+    }
+
+    // 圖檔已備好，點下去立刻叫出系統分享／儲存，避免畫完才下載被手機擋掉
+    if (canSharePreparedFile(file)) {
+      event.preventDefault();
+      presentPreparedFile(file).then((success) => {
+        setScreenshotHint(success
+          ? '已跳出分享，可儲存圖片或傳給客戶'
+          : '無法跳出下載，請再按一次「再次下載截圖」');
+      });
+      return;
+    }
+
+    setScreenshotHint('已開始下載圖檔，可直接傳給客戶');
+  }
 
   if (!open || !summary) {
     return null;
@@ -113,7 +117,6 @@ export function ScheduleSuccessModal({ open, summary, onConfirm }) {
       onClick={onConfirm}
     >
       <div
-        ref={modalRef}
         className="schedule-success-modal"
         role="dialog"
         aria-modal="true"
@@ -142,20 +145,19 @@ export function ScheduleSuccessModal({ open, summary, onConfirm }) {
         ) : null}
 
         <div className="schedule-success-modal__actions">
-          <button
-            ref={downloadButtonRef}
-            type="button"
+          <a
             className="btn btn-secondary btn-pill schedule-success-modal__download"
-            disabled={capturing}
-            onClick={() => captureScreenshot()}
+            href={prepared?.url || undefined}
+            download={prepared?.filename || '預約完成.jpg'}
+            aria-disabled={preparing || !prepared}
+            onClick={handleDownloadClick}
           >
-            {capturing ? '截圖中...' : '再次下載截圖'}
-          </button>
+            {preparing || !prepared ? '截圖準備中...' : '再次下載截圖'}
+          </a>
           <button
             type="button"
             className="btn btn-primary btn-pill schedule-success-modal__action"
             onClick={onConfirm}
-            disabled={capturing}
           >
             確認
           </button>
