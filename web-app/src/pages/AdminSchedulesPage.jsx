@@ -671,6 +671,7 @@ export default function AdminSchedulesPage() {
           displayDays={displayDays}
           onRangeChange={handleMiniRangeChange}
           schedules={schedules}
+          leaves={leaves}
           weekStartsOn={calendarSettings.weekStartsOn}
         />
 

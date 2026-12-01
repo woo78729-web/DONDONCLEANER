@@ -13,7 +13,8 @@ import {
   startOfWeek,
 } from 'date-fns';
 import { zhTW } from 'date-fns/locale';
-import { formatDateOnly, isDateInVisibleRange } from '../utils/scheduleCalendar';
+import { api } from '../api/client';
+import { buildLeavesByDate, formatDateOnly, isDateInVisibleRange } from '../utils/scheduleCalendar';
 
 const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -34,11 +35,26 @@ function buildRange(startDay, endDay) {
   };
 }
 
+function leaveNames(dayLeaves) {
+  const names = [];
+
+  dayLeaves.forEach((leave) => {
+    const name = leave?.user?.name || leave?.user?.account || '師傅';
+
+    if (!names.includes(name)) {
+      names.push(name);
+    }
+  });
+
+  return names;
+}
+
 export function CalendarMiniMonth({
   rangeStart,
   displayDays = 7,
   onRangeChange,
   schedules = [],
+  leaves = [],
   weekStartsOn = 1,
 }) {
   const rangeStartKey = formatDateOnly(rangeStart);
@@ -50,6 +66,7 @@ export function CalendarMiniMonth({
   const [dragAnchor, setDragAnchor] = useState(null);
   const [dragCurrent, setDragCurrent] = useState(null);
   const [stripAnchor, setStripAnchor] = useState(null);
+  const [monthLeaves, setMonthLeaves] = useState(leaves);
   const clickRef = useRef({ day: null, moved: false });
 
   const today = useMemo(() => startOfDay(new Date()), []);
@@ -102,6 +119,34 @@ export function CalendarMiniMonth({
 
     return counts;
   }, [schedules]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const dateFrom = formatDateOnly(startOfMonth(visibleMonth));
+    const dateTo = formatDateOnly(endOfMonth(visibleMonth));
+
+    api.getPlanningLeaves({ date_from: dateFrom, date_to: dateTo })
+      .then((result) => {
+        if (!cancelled) {
+          setMonthLeaves(result.data?.leaves || []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMonthLeaves(leaves);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visibleMonth, leaves]);
+
+  const leavesByDate = useMemo(() => buildLeavesByDate(
+    monthLeaves,
+    startOfWeek(startOfMonth(visibleMonth), { weekStartsOn }),
+    endOfWeek(endOfMonth(visibleMonth), { weekStartsOn }),
+  ), [monthLeaves, visibleMonth, weekStartsOn]);
 
   useEffect(() => {
     function handleMouseUp() {
@@ -186,6 +231,22 @@ export function CalendarMiniMonth({
     });
   }
 
+  const rangeLeaveLabel = (() => {
+    const parts = [];
+
+    for (let offset = 0; offset < previewRange.displayDays; offset += 1) {
+      const day = new Date(previewRange.rangeStart);
+      day.setDate(day.getDate() + offset);
+      const names = leaveNames(leavesByDate.get(formatDateOnly(day)) || []);
+
+      if (names.length) {
+        parts.push(`${day.getMonth() + 1}/${day.getDate()} ${names.join('、')}`);
+      }
+    }
+
+    return parts.length ? `休假：${parts.join('、')}` : '';
+  })();
+
   return (
     <div className="calendar-mini-month">
       <div className="calendar-mini-month__header">
@@ -241,6 +302,7 @@ export function CalendarMiniMonth({
         {days.map((day) => {
           const key = formatDateOnly(day);
           const count = scheduleCounts.get(key) || 0;
+          const names = leaveNames(leavesByDate.get(key) || []);
           const inVisibleRange = isDateInVisibleRange(day, previewRange.rangeStart, previewRange.displayDays);
           const isRangeStart = isSameDay(day, previewRange.rangeStart);
           const isToday = isSameDay(day, today);
@@ -260,18 +322,34 @@ export function CalendarMiniMonth({
                 isToday ? ' is-today' : '',
                 isOutside ? ' is-outside' : '',
                 count > 0 ? ' has-events' : '',
+                names.length ? ' has-leave' : '',
               ].join('')}
+              title={names.length ? `休假：${names.join('、')}` : undefined}
+              aria-label={names.length ? `${day.getDate()}日，休假 ${names.join('、')}` : undefined}
               onMouseDown={(event) => handleDayMouseDown(day, event)}
               onMouseEnter={() => handleDayMouseEnter(day)}
               onClick={(event) => handleDayClick(day, event)}
               onDoubleClick={(event) => handleDayDoubleClick(day, event)}
             >
               <span>{day.getDate()}</span>
-              {count > 0 && <span className="calendar-mini-month__dot" aria-hidden="true" />}
+              {(count > 0 || names.length > 0) && (
+                <span className="calendar-mini-month__marks">
+                  {count > 0 && <span className="calendar-mini-month__dot" aria-hidden="true" />}
+                  {names.length > 0 && <span className="calendar-mini-month__dot calendar-mini-month__dot--leave" aria-hidden="true" />}
+                </span>
+              )}
+              {names.length > 0 && <span className="calendar-mini-month__leave-mark">休</span>}
             </button>
           );
         })}
       </div>
+      <p className="calendar-mini-month__legend">
+        <span><i className="calendar-mini-month__dot" />有行程</span>
+        <span><i className="calendar-mini-month__dot calendar-mini-month__dot--leave" />有人休假</span>
+      </p>
+      {rangeLeaveLabel && (
+        <p className="calendar-mini-month__leave-note">{rangeLeaveLabel}</p>
+      )}
     </div>
   );
 }
