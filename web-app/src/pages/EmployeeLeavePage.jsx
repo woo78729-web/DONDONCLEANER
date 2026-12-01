@@ -202,8 +202,16 @@ export default function EmployeeLeavePage() {
 
       const results = result.data.results || [];
       const failures = results.filter((item) => !item.success);
+      const scheduledConflicts = failures.filter((item) => item.code === 'has_schedule');
 
       await loadLeaves();
+
+      if (scheduledConflicts.length > 0) {
+        const dates = scheduledConflicts
+          .map((item) => formatLeaveDateLabel(item.leave_date))
+          .join('\n');
+        window.alert(`以下日期已有派工，無法自行排假，請聯絡客服：\n${dates}`);
+      }
 
       if (failures.length > 0) {
         setSaveErrors(failures.map((item) => ({

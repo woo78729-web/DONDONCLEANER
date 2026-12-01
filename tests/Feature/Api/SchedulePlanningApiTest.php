@@ -148,7 +148,8 @@ class SchedulePlanningApiTest extends TestCase
             'leave_date' => $workDate,
         ])
             ->assertStatus(422)
-            ->assertJsonPath('status', 'error');
+            ->assertJsonPath('status', 'error')
+            ->assertJsonPath('message', '當天已有派工，無法自行排假，請聯絡客服。');
 
         Carbon::setTestNow();
     }

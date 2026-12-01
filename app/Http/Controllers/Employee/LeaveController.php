@@ -210,7 +210,8 @@ class LeaveController extends Controller
                 'leave_date' => $leaveDate,
                 'action' => 'add',
                 'success' => false,
-                'message' => '當日已有派工，無法排假',
+                'code' => 'has_schedule',
+                'message' => '當天已有派工，無法自行排假，請聯絡客服。',
             ];
         }
 
