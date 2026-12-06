@@ -95,6 +95,14 @@ export default function AdminProjectsPage() {
   }, [loadProjects]);
 
   useEffect(() => {
+    const openId = searchParams.get('open');
+
+    if (openId) {
+      openProjectDetail(openId);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     api.getEmployees()
       .then((result) => setEmployees(result.data || []))
       .catch((err) => setError(err.message));

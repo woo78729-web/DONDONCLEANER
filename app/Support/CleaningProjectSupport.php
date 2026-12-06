@@ -30,6 +30,117 @@ class CleaningProjectSupport
         return self::statusLabels()[$status] ?? $status;
     }
 
+    public static function durationDays(CleaningProject $project): int
+    {
+        $start = Carbon::parse($project->planned_start_date)->startOfDay();
+        $end = Carbon::parse($project->planned_end_date)->startOfDay();
+
+        return max(1, (int) $start->diffInDays($end) + 1);
+    }
+
+    /**
+     * 每人每日平均台數＝小時。20 台、2 人、2 天 → 每人 10 台 → 每天 5 小時。
+     * 從開始時間往後排，最晚到 21:00。不改台數。
+     *
+     * @return array{0:string,1:string}
+     */
+    public static function calendarWindow(int $assignedUnits, int $days, string $startTime = '09:00'): array
+    {
+        $days = max(1, $days);
+        $minutes = (int) round(($assignedUnits / $days) * 60);
+        $minutes = (int) (round($minutes / 30) * 30);
+
+        if ($assignedUnits > 0 && $minutes < 30) {
+            $minutes = 30;
+        }
+
+        $start = Carbon::createFromFormat('H:i', substr($startTime, 0, 5));
+        $end = $start->copy()->addMinutes(max(0, $minutes));
+        $cap = Carbon::createFromTime(21, 0);
+
+        if ($end->gt($cap)) {
+            $end = $cap->copy();
+        }
+
+        if ($end->lte($start)) {
+            $end = $start->copy()->addMinutes(30);
+        }
+
+        return [$start->format('H:i'), $end->format('H:i')];
+    }
+
+    /**
+     * 同一專案每個師傅的每一天用同一個時段。只改開始／結束時間，不動台數。
+     */
+    public static function syncProjectCalendarWindows(CleaningProject $project): void
+    {
+        $project->loadMissing(['employees', 'schedules']);
+        $days = self::durationDays($project);
+
+        foreach ($project->schedules as $schedule) {
+            if ($schedule->schedule_kind === CleaningProject::SCHEDULE_KIND_SUPPLEMENT) {
+                continue;
+            }
+
+            $employee = $project->employees->firstWhere('id', (int) $schedule->user_id);
+            $assigned = (int) ($employee?->pivot?->assigned_units ?? 0);
+
+            if ($assigned < 1) {
+                continue;
+            }
+
+            $currentStart = substr((string) ($schedule->start_time ?: '09:00'), 0, 5);
+            [$start, $end] = self::calendarWindow($assigned, $days, $currentStart);
+
+            if (substr((string) $schedule->start_time, 0, 5) === $start
+                && substr((string) $schedule->end_time, 0, 5) === $end) {
+                continue;
+            }
+
+            $schedule->start_time = $start;
+            $schedule->end_time = $end;
+            $schedule->save();
+        }
+    }
+
+    /**
+     * @param  iterable<DailySchedule>  $schedules
+     */
+    public static function syncVisibleProjectCalendarWindows(iterable $schedules): void
+    {
+        $projectIds = collect($schedules)
+            ->pluck('cleaning_project_id')
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($projectIds->isEmpty()) {
+            return;
+        }
+
+        $projects = CleaningProject::query()
+            ->with(['employees', 'schedules'])
+            ->whereIn('id', $projectIds)
+            ->get();
+
+        foreach ($projects as $project) {
+            self::syncProjectCalendarWindows($project);
+        }
+
+        $fresh = $projects->flatMap->schedules->keyBy('id');
+
+        foreach ($schedules as $schedule) {
+            $updated = $fresh->get($schedule->id);
+
+            if (! $updated) {
+                continue;
+            }
+
+            $schedule->start_time = $updated->start_time;
+            $schedule->end_time = $updated->end_time;
+        }
+    }
+
     /**
      * 專案最後一筆有回報的工作日（整筆專案顯示用）。
      */
@@ -140,6 +251,7 @@ class CleaningProjectSupport
                 $payload['start_time'] ?? '09:00',
                 $payload['end_time'] ?? '21:00',
             );
+            self::syncProjectCalendarWindows($project);
 
             return $project->fresh(['employees', 'schedules.user', 'schedules.dailyReport']);
         });
@@ -196,9 +308,11 @@ class CleaningProjectSupport
 
         $assignments = self::employeeAssignmentMap($project, $employeeIds);
         $startDate = $dates->first();
+        $days = self::durationDays($project);
 
         foreach ($employeeIds as $employeeId) {
             $units = (int) ($assignments[(int) $employeeId] ?? 0);
+            [$windowStart, $windowEnd] = self::calendarWindow(max(0, $units), $days, $startTime);
 
             if ($units > 0) {
                 self::createProjectScheduleRecord(
@@ -208,8 +322,8 @@ class CleaningProjectSupport
                     $units,
                     $lines,
                     $needsInvoice,
-                    $startTime,
-                    $endTime,
+                    $windowStart,
+                    $windowEnd,
                     CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
                 );
             }
@@ -222,8 +336,8 @@ class CleaningProjectSupport
                     0,
                     $lines,
                     $needsInvoice,
-                    $startTime,
-                    $endTime,
+                    $windowStart,
+                    $windowEnd,
                     CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK,
                     autoReport: false,
                 );
@@ -623,8 +737,8 @@ class CleaningProjectSupport
             ])->all());
 
             self::syncAssignmentSchedules($project, $lines, $needsInvoice);
-
             self::recalculateProjectTotals($project);
+            self::syncProjectCalendarWindows($project->fresh(['employees', 'schedules']));
 
             return $project->fresh(['employees', 'schedules.user', 'schedules.dailyReport']);
         });
@@ -682,6 +796,7 @@ class CleaningProjectSupport
 
             self::syncAssignmentSchedules($project, $lines, $needsInvoice);
             self::recalculateProjectTotals($project);
+            self::syncProjectCalendarWindows($project->fresh(['employees', 'schedules']));
 
             return $project->fresh(['employees', 'schedules.user', 'schedules.dailyReport']);
         });
@@ -835,6 +950,7 @@ class CleaningProjectSupport
             }
 
             self::recalculateProjectTotals($project);
+            self::syncProjectCalendarWindows($project->fresh(['employees', 'schedules']));
 
             return $project->fresh(['employees', 'schedules.user', 'schedules.dailyReport']);
         });
@@ -998,6 +1114,7 @@ class CleaningProjectSupport
             self::syncAssignmentSchedules($project->fresh(['employees', 'schedules.dailyReport']), $lines, $needsInvoice);
             self::ensureCalendarBlocks($project->fresh(['schedules']), $employeeIds, $lines, $needsInvoice, $dates);
             self::recalculateProjectTotals($project->fresh());
+            self::syncProjectCalendarWindows($project->fresh(['employees', 'schedules']));
 
             if ($project->expects_company_remittance) {
                 $project = $project->fresh();
@@ -1059,12 +1176,16 @@ class CleaningProjectSupport
             return 0;
         }
 
-        $project->loadMissing('schedules');
+        $project->loadMissing(['employees', 'schedules']);
         $created = 0;
-        $startTime = substr((string) ($project->schedules->first()?->start_time ?? '09:00'), 0, 5);
-        $endTime = substr((string) ($project->schedules->first()?->end_time ?? '21:00'), 0, 5);
+        $days = self::durationDays($project);
 
         foreach ($employeeIds as $employeeId) {
+            $employee = $project->employees->firstWhere('id', (int) $employeeId);
+            $assigned = (int) ($employee?->pivot?->assigned_units ?? 0);
+            $startTime = substr((string) ($project->schedules->firstWhere('user_id', (int) $employeeId)?->start_time ?? '09:00'), 0, 5);
+            [$windowStart, $windowEnd] = self::calendarWindow(max(0, $assigned), $days, $startTime);
+
             foreach ($dates->skip(1) as $date) {
                 $exists = $project->schedules->contains(
                     fn (DailySchedule $schedule) => (int) $schedule->user_id === (int) $employeeId
@@ -1083,8 +1204,8 @@ class CleaningProjectSupport
                     0,
                     $lines,
                     $needsInvoice,
-                    $startTime,
-                    $endTime,
+                    $windowStart,
+                    $windowEnd,
                     CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK,
                     autoReport: false,
                 );

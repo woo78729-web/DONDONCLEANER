@@ -440,4 +440,56 @@ class CleaningProjectApiTest extends TestCase
         $this->assertSame(52, (int) $assignment->ac_units);
         $this->assertSame(52, (int) $assignment->dailyReport?->completed_units);
     }
+
+    public function test_project_calendar_spans_daily_average_units_as_hours(): void
+    {
+        $second = User::query()->create([
+            'account' => 'emp2',
+            'password' => Hash::make('password123'),
+            'name' => '員工二',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        Sanctum::actingAs($this->admin);
+
+        $start = now()->addDays(3)->toDateString();
+        $end = now()->addDays(4)->toDateString();
+
+        $response = $this->postJson('/api/admin/projects', [
+            'employee_ids' => [$this->employee->id, $second->id],
+            'planned_start_date' => $start,
+            'planned_end_date' => $end,
+            'customer_name' => '平均台數',
+            'customer_phone' => '0912000000',
+            'customer_address' => '台東市',
+            'customer_source' => 'phone',
+            'start_time' => '09:00',
+            'pricing_lines' => [
+                ['ac_units' => 20, 'unit_price' => 1500],
+            ],
+        ])->assertCreated();
+
+        $projectId = $response->json('data.id');
+        $schedules = DailySchedule::query()->where('cleaning_project_id', $projectId)->get();
+
+        $this->assertCount(4, $schedules);
+        $this->assertTrue($schedules->every(
+            fn (DailySchedule $schedule) => substr((string) $schedule->start_time, 0, 5) === '09:00'
+                && substr((string) $schedule->end_time, 0, 5) === '14:00'
+        ));
+        $this->assertEqualsCanonicalizing(
+            [10, 10],
+            $schedules->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+                ->pluck('ac_units')
+                ->map(fn ($units) => (int) $units)
+                ->all(),
+        );
+        $this->assertTrue(
+            $schedules->where('schedule_kind', CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK)
+                ->every(fn (DailySchedule $schedule) => (int) $schedule->ac_units === 0)
+        );
+    }
 }

@@ -29,6 +29,7 @@ import {
   buildScheduleTimePatch,
   calendarInteractionToScheduleUpdate,
   canDragScheduleEvent,
+  isProjectCalendarSchedule,
   canEditSchedule,
   canDeleteSchedule,
   canMutateScheduleWorkDate,
@@ -838,7 +839,14 @@ export default function AdminSchedulesPage() {
                   currentDate={currentDate}
                   displayDays={displayDays}
                   onNavigate={handleNavigate}
-                  onSelectEvent={(event) => openSnapshot(event.resource)}
+                  onSelectEvent={(event) => {
+                    const schedule = event?.resource;
+                    if (isProjectCalendarSchedule(schedule)) {
+                      navigate(`/admin/projects?open=${schedule.cleaning_project_id}`);
+                      return;
+                    }
+                    openSnapshot(schedule);
+                  }}
                   onSelectSlot={openCreate}
                   onDrillDown={(date) => navigate(`/admin/schedules/day/${formatDateOnly(date)}`)}
                   onEventDrop={handleEventDrop}

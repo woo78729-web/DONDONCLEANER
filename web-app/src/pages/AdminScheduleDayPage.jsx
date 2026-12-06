@@ -32,6 +32,7 @@ import {
   getCalendarLoadRange,
   getLeaveEventStyle,
   getScheduleDisplayTimes,
+  isProjectCalendarSchedule,
   getScheduleEventStyle,
   hasScheduleReport,
   isSlotInPast,
@@ -225,6 +226,11 @@ export default function AdminScheduleDayPage() {
   }
 
   function openSnapshot(schedule) {
+    if (isProjectCalendarSchedule(schedule)) {
+      navigate(`/admin/projects?open=${schedule.cleaning_project_id}`);
+      return;
+    }
+
     setSnapshotSchedule(schedule);
     setMessage('');
     setError('');
@@ -235,6 +241,12 @@ export default function AdminScheduleDayPage() {
   }
 
   function openEdit(schedule) {
+    if (isProjectCalendarSchedule(schedule)) {
+      closeSnapshot();
+      navigate(`/admin/projects?open=${schedule.cleaning_project_id}`);
+      return;
+    }
+
     if (!canEditSchedule(schedule, userRole)) {
       setError(hasScheduleReport(schedule) ? '此班表已有回報紀錄，無法編輯' : '無法編輯此班表');
       return;

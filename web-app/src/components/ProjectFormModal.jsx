@@ -228,15 +228,9 @@ export function ProjectFormModal({
             </select>
           </label>
 
-          <label className="field">
-            <span className="field-label">每日結束時間</span>
-            <input
-              className="field-control"
-              type="time"
-              value={form.end_time}
-              onChange={(event) => handleChange({ end_time: event.target.value })}
-            />
-          </label>
+          <p className="hint" style={{ gridColumn: '1 / -1' }}>
+            行事曆長度依每人每天的平均台數換算，1 台＝1 小時，從開始時間往後排，最晚到 21:00。例如 20 台、2 人、2 天，每人每天 5 小時，早上 9 點會顯示到下午 2 點。
+          </p>
 
           <label className="field">
             <span className="field-label">{contactIdLabel}</span>

@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 
 use App\Models\DailySchedule;
 
+use App\Support\CleaningProjectSupport;
 use App\Support\EmployeeScheduleSupport;
 
 use Illuminate\Http\JsonResponse;
@@ -147,7 +148,7 @@ class ScheduleController extends Controller
 
     {
 
-        return DailySchedule::query()
+        $schedules = DailySchedule::query()
             ->with(EmployeeScheduleSupport::scheduleRelations())
 
             ->where('user_id', $userId)
@@ -163,6 +164,10 @@ class ScheduleController extends Controller
             ->orderBy('id')
 
             ->get();
+
+        CleaningProjectSupport::syncVisibleProjectCalendarWindows($schedules);
+
+        return $schedules;
 
     }
 

@@ -10,6 +10,7 @@ use App\Support\ScheduleBackfillSupport;
 use App\Support\ScheduleCustomerServicePolicy;
 use App\Support\ScheduleDeletionSupport;
 use App\Support\ScheduleMutationPolicy;
+use App\Support\CleaningProjectSupport;
 use App\Support\SchedulePricing;
 use App\Support\MailTrackingSupport;
 use App\Support\EmployeeReportSupport;
@@ -46,6 +47,7 @@ class ScheduleController extends Controller
                 ->orderBy('start_time')
                 ->orderBy('id')
                 ->get();
+            CleaningProjectSupport::syncVisibleProjectCalendarWindows($schedules);
 
             return $this->success([
                 'filters' => $this->filterPayload($validated),
@@ -64,6 +66,7 @@ class ScheduleController extends Controller
                 'page',
                 $validated['page'] ?? 1
             );
+        CleaningProjectSupport::syncVisibleProjectCalendarWindows($schedules->items());
 
         return $this->success([
             'filters' => $this->filterPayload($validated),

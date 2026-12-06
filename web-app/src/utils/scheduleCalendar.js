@@ -1672,10 +1672,10 @@ export function getScheduleDisplayTimes(schedule) {
     };
   }
 
-  if (schedule?.cleaning_project_id) {
+  if (schedule?.cleaning_project_id && schedule?.schedule_kind !== 'supplement') {
     return {
-      start_time: `${String(PROJECT_BAND_START_HOUR).padStart(2, '0')}:00`,
-      end_time: `${String(PROJECT_BAND_END_HOUR).padStart(2, '0')}:00`,
+      start_time: schedule.start_time || `${String(PROJECT_BAND_START_HOUR).padStart(2, '0')}:00`,
+      end_time: schedule.end_time || `${String(PROJECT_BAND_END_HOUR).padStart(2, '0')}:00`,
     };
   }
 
@@ -2087,8 +2087,12 @@ export function calendarInteractionToScheduleUpdate(schedule, start, end, { even
   return { work_date, start_time, end_time };
 }
 
+export function isProjectCalendarSchedule(schedule) {
+  return Boolean(schedule?.cleaning_project_id) && schedule?.schedule_kind !== 'supplement';
+}
+
 export function canDragScheduleEvent(schedule, userRole = 'admin') {
-  if (!schedule || schedule.type === 'leave') {
+  if (!schedule || schedule.type === 'leave' || isProjectCalendarSchedule(schedule)) {
     return false;
   }
 
