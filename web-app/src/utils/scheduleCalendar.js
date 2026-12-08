@@ -1918,6 +1918,7 @@ export const emptyScheduleForm = {
   unit_price: '1500',
   needs_invoice: false,
   invoice_charge_customer_tax: false,
+  invoice_waive_customer_tax: false,
   invoice_pre_issue: false,
   invoice_planned_date: '',
   invoice_tax_id: '',
@@ -1970,6 +1971,9 @@ export function scheduleToForm(schedule) {
     pricing_lines: pricingLines,
     needs_invoice: Boolean(schedule.needs_invoice),
     invoice_charge_customer_tax: Boolean(schedule.invoice_charge_customer_tax),
+    invoice_waive_customer_tax: pricingLines.some(
+      (line) => line.invoice_type === INVOICE_TYPE_TRIPLICATE && line.charge_customer_tax === false,
+    ),
     invoice_pre_issue: Boolean(schedule.invoice_planned_date),
     invoice_planned_date: formatDateOnly(schedule.invoice_planned_date) || '',
     invoice_tax_id: schedule.invoice_tax_id ?? '',
@@ -2370,7 +2374,20 @@ export function buildSchedulePayload(form, { original = null, userRole = 'admin'
     synced,
   );
   const needsInvoice = Boolean(summary.needs_invoice || synced.needs_invoice);
-  const pricingLines = summary.pricing_lines.map((line) => ({
+  const formTriplicate = isTriplicateInvoice(synced);
+  const linesAlreadyTyped = summary.pricing_lines.some(lineHasInvoice);
+  const sourceLines = !linesAlreadyTyped && needsInvoice
+    ? summary.pricing_lines.map((line) => ({
+      ...line,
+      invoice_type: formTriplicate ? INVOICE_TYPE_TRIPLICATE : INVOICE_TYPE_DUPLICATE,
+      charge_customer_tax: formTriplicate
+        ? !synced.invoice_waive_customer_tax
+        : Boolean(synced.invoice_charge_customer_tax),
+      invoice_title: formTriplicate ? (synced.invoice_title || '') : '',
+      invoice_tax_id: formTriplicate ? (synced.invoice_tax_id || '') : '',
+    }))
+    : summary.pricing_lines;
+  const pricingLines = sourceLines.map((line) => ({
     ac_units: Number(line.ac_units),
     unit_price: Number(line.unit_price),
     is_taxable: lineHasInvoice(line) && line.charge_customer_tax !== false,

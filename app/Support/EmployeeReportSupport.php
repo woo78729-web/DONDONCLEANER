@@ -77,7 +77,8 @@ class EmployeeReportSupport
         bool $requireSkipReason = false,
         bool $recalculateCollectedAmount = false,
     ): DailyReport {
-        $report->loadMissing('dailySchedule');
+        $report->unsetRelation('dailySchedule');
+        $report->load('dailySchedule');
         $schedule = $report->dailySchedule;
 
         if (! $schedule) {
@@ -376,15 +377,11 @@ class EmployeeReportSupport
         bool $needsInvoiceAndMail,
         bool $needsReceiptAndMail,
     ): array {
-        if ((bool) $schedule->needs_invoice) {
+        if ((bool) $schedule->needs_invoice && (bool) $schedule->needs_mail) {
             return [true, false];
         }
 
-        if ((bool) $schedule->needs_receipt) {
-            return [false, true];
-        }
-
-        if (! $needsInvoiceAndMail && ! $needsReceiptAndMail && (bool) $schedule->needs_mail) {
+        if ((bool) $schedule->needs_mail || ((bool) $schedule->needs_receipt && ! (bool) $schedule->needs_invoice)) {
             return [false, true];
         }
 

@@ -252,7 +252,14 @@ export function ScheduleFormModal({
   }
 
   function handleInvoiceFieldChange(partial) {
-    const next = syncInvoiceTaxFlags(patchScheduleForm(form, partial));
+    const wasTriplicate = isTriplicateInvoice(form);
+    let nextForm = patchScheduleForm(form, partial);
+
+    if (wasTriplicate && !isTriplicateInvoice(nextForm)) {
+      nextForm = patchScheduleForm(nextForm, { invoice_charge_customer_tax: false });
+    }
+
+    const next = syncInvoiceTaxFlags(nextForm);
     onChange(canManagePricing ? applyPriceCalculation(next) : next);
   }
 
@@ -794,7 +801,14 @@ export function ScheduleFormModal({
                   </>
                 )}
                 {triplicateInvoice && (
-                  <p className="hint" style={{ marginTop: 12 }}>三聯發票已自動向客戶加收 5% 稅金。</p>
+                  <label className="field field-checkbox" style={{ marginTop: 12 }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.invoice_waive_customer_tax)}
+                      onChange={(e) => handleChange({ invoice_waive_customer_tax: e.target.checked })}
+                    />
+                    <span>三聯不收稅金</span>
+                  </label>
                 )}
                 <div className="form-grid cols-2" style={{ marginTop: 12 }}>
                   <label className="field field-checkbox">

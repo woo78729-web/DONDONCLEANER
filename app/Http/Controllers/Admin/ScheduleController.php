@@ -217,7 +217,12 @@ class ScheduleController extends Controller
 
         if ($hasReport) {
             $report = $schedule->dailyReport()->first();
-            $overrides = [];
+            $report?->unsetRelation('dailySchedule');
+            $needsMail = (bool) $schedule->needs_mail;
+            $overrides = [
+                'needs_invoice_and_mail' => $needsMail && (bool) $schedule->needs_invoice,
+                'needs_receipt_and_mail' => $needsMail && ! (bool) $schedule->needs_invoice,
+            ];
             $newPlannedUnits = (int) $schedule->ac_units;
 
             if ((int) $report->completed_units === $oldPlannedUnits

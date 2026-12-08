@@ -71,12 +71,14 @@ export function PricingLineEditor({
   }
 
   function updateInvoiceType(line, invoiceType) {
+    const chargeCustomerTax = invoiceType === INVOICE_TYPE_TRIPLICATE;
+
     updateLine(line.id, {
       invoice_type: invoiceType,
-      charge_customer_tax: invoiceType !== INVOICE_TYPE_NONE,
+      charge_customer_tax: chargeCustomerTax,
       invoice_title: invoiceType === INVOICE_TYPE_TRIPLICATE ? (line.invoice_title || '') : '',
       invoice_tax_id: invoiceType === INVOICE_TYPE_TRIPLICATE ? (line.invoice_tax_id || '') : '',
-      is_taxable: invoiceType !== INVOICE_TYPE_NONE,
+      is_taxable: chargeCustomerTax,
     });
   }
 
@@ -114,8 +116,7 @@ export function PricingLineEditor({
       <div className="pricing-lines">
         {safeLines.map((line, index) => {
           const invoiceType = line.invoice_type || INVOICE_TYPE_NONE;
-          const showCustomerTax = invoiceType === INVOICE_TYPE_DUPLICATE
-            || invoiceType === INVOICE_TYPE_TRIPLICATE;
+          const waiveTriplicateTax = invoiceType === INVOICE_TYPE_TRIPLICATE && line.charge_customer_tax === false;
 
           return (
             <div key={line.id} className="pricing-line">
@@ -174,11 +175,25 @@ export function PricingLineEditor({
                     />
                   )}
 
-                  {showCustomerTax && (
+                  {invoiceType === INVOICE_TYPE_TRIPLICATE && (
                     <label className="field field-checkbox pricing-line__tax">
                       <input
                         type="checkbox"
-                        checked={line.charge_customer_tax !== false}
+                        checked={waiveTriplicateTax}
+                        onChange={(event) => updateLine(line.id, {
+                          charge_customer_tax: !event.target.checked,
+                          is_taxable: !event.target.checked,
+                        })}
+                      />
+                      <span>三聯不收稅金</span>
+                    </label>
+                  )}
+
+                  {invoiceType === INVOICE_TYPE_DUPLICATE && (
+                    <label className="field field-checkbox pricing-line__tax">
+                      <input
+                        type="checkbox"
+                        checked={line.charge_customer_tax === true}
                         onChange={(event) => updateLine(line.id, {
                           charge_customer_tax: event.target.checked,
                           is_taxable: event.target.checked,

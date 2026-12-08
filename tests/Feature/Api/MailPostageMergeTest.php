@@ -340,4 +340,90 @@ class MailPostageMergeTest extends TestCase
         $this->assertSame(28, (int) $firstReport->temporary_postage);
         $this->assertSame(0, (int) $secondReport->temporary_postage);
     }
+
+    public function test_editing_schedule_updates_postage_and_can_drop_customer_tax(): void
+    {
+        $admin = User::query()->create([
+            'account' => 'admin-postage',
+            'password' => Hash::make('password123'),
+            'name' => '管理員',
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+        $employee = User::query()->create([
+            'account' => 'emp-postage-edit',
+            'password' => Hash::make('password123'),
+            'name' => '師傅',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $schedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $employee->id,
+            'work_date' => now()->toDateString(),
+            'ac_units' => 2,
+            'unit_price' => 1500,
+            'pricing_lines' => [[
+                'ac_units' => 2,
+                'unit_price' => 1500,
+                'invoice_type' => 'triplicate',
+                'invoice_title' => '測試公司',
+                'invoice_tax_id' => '12345678',
+                'charge_customer_tax' => true,
+            ]],
+            'cleaning_price' => 3150,
+            'needs_invoice' => true,
+            'needs_mail' => true,
+            'mail_recipient' => '測試公司',
+            'mail_phone' => '0912000000',
+            'mail_address' => '高雄市',
+            'invoice_title' => '測試公司',
+            'invoice_tax_id' => '12345678',
+        ]));
+
+        $report = DailyReport::query()->create([
+            'schedule_id' => $schedule->id,
+            'completed_units' => 2,
+            'collected_amount' => 3150,
+            'needs_invoice_and_mail' => true,
+            'temporary_postage' => 28,
+            'invoice_sent' => false,
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $this->patchJson('/api/admin/schedules/'.$schedule->id, [
+            'needs_mail' => true,
+            'pricing_lines' => [[
+                'ac_units' => 2,
+                'unit_price' => 1500,
+                'invoice_type' => 'duplicate',
+                'charge_customer_tax' => false,
+            ]],
+        ])->assertOk()
+            ->assertJsonPath('data.cleaning_price', 3000);
+
+        $report->refresh();
+        $this->assertSame(3000, (int) $report->collected_amount);
+        $this->assertSame(28, (int) $report->temporary_postage);
+
+        $this->patchJson('/api/admin/schedules/'.$schedule->id, [
+            'needs_mail' => false,
+            'needs_invoice' => false,
+            'pricing_lines' => [[
+                'ac_units' => 2,
+                'unit_price' => 1500,
+                'invoice_type' => 'none',
+                'charge_customer_tax' => false,
+            ]],
+        ])->assertOk()
+            ->assertJsonPath('data.needs_mail', false);
+
+        $this->assertNotNull(DailySchedule::query()->find($schedule->id));
+        $report->refresh();
+        $this->assertSame(0, (int) $report->temporary_postage);
+        $this->assertFalse((bool) $report->needs_invoice_and_mail);
+    }
 }
