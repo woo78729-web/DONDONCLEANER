@@ -63,6 +63,7 @@ export function LeaveMonthCalendar({
   employeeId = '',
   baselineDateLeaves = new Set(),
   draftDateLeaves = new Set(),
+  scheduledDates = new Set(),
   onDayClick,
   busy = false,
   allowedMonths = [],
@@ -133,6 +134,12 @@ export function LeaveMonthCalendar({
           <span className="leave-month-calendar__legend-dot is-pending" aria-hidden="true" />
           待確認
         </span>
+        {scheduledDates.size > 0 && (
+          <span className="leave-month-calendar__legend-item">
+            <span className="leave-month-calendar__legend-dot is-scheduled" aria-hidden="true" />
+            已有排班（不可選）
+          </span>
+        )}
         {showWeeklyLeaveDays && (
           <span className="leave-month-calendar__legend-item">
             <span className="leave-month-calendar__legend-dot is-weekly" aria-hidden="true" />
@@ -150,6 +157,7 @@ export function LeaveMonthCalendar({
       <div className="leave-month-calendar__grid">
         {days.map((day) => {
           const key = formatDateOnly(day);
+          const hasSchedule = scheduledDates.has(key);
           const visual = getDayVisualState(
             key,
             draftDateLeaves,
@@ -160,6 +168,7 @@ export function LeaveMonthCalendar({
           const isOutside = !isSameMonth(day, visibleMonth);
           const isToday = isSameDay(day, today);
           const onLeave = visual.kind === 'date' || visual.kind === 'weekly';
+          const dayDisabled = busy || !employeeId || hasSchedule;
 
           return (
             <button
@@ -167,16 +176,28 @@ export function LeaveMonthCalendar({
               type="button"
               className={[
                 'leave-month-calendar__day',
-                visual.kind === 'date' && visual.pending !== 'remove' ? ' is-leave' : '',
-                visual.kind === 'weekly' ? ' is-weekly-leave' : '',
-                visual.pending === 'add' ? ' is-pending-add' : '',
-                visual.pending === 'remove' ? ' is-pending-remove' : '',
+                visual.kind === 'date' && visual.pending !== 'remove' && !hasSchedule ? ' is-leave' : '',
+                visual.kind === 'weekly' && !hasSchedule ? ' is-weekly-leave' : '',
+                visual.pending === 'add' && !hasSchedule ? ' is-pending-add' : '',
+                visual.pending === 'remove' && !hasSchedule ? ' is-pending-remove' : '',
+                hasSchedule ? ' is-scheduled' : '',
                 isToday ? ' is-today' : '',
                 isOutside ? ' is-outside' : '',
               ].join('')}
-              disabled={busy || !employeeId}
-              onClick={() => onDayClick?.(key, visual)}
-              aria-label={`${format(day, 'M月d日', { locale: zhTW })}${onLeave ? ' 休假' : ' 上班'}`}
+              disabled={dayDisabled}
+              onClick={() => {
+                if (hasSchedule) {
+                  return;
+                }
+
+                onDayClick?.(key, visual);
+              }}
+              aria-label={`${format(day, 'M月d日', { locale: zhTW })}${
+                hasSchedule ? ' 已有排班，不可排假'
+                  : onLeave ? ' 休假'
+                    : ' 上班'
+              }`}
+              title={hasSchedule ? '當天已有排班，無法自行排假' : undefined}
             >
               <span>{day.getDate()}</span>
             </button>

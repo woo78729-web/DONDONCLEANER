@@ -154,6 +154,34 @@ class SchedulePlanningApiTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_employee_leave_index_includes_scheduled_dates_for_allowed_month(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 6, 22, 10, 0, 0));
+
+        Sanctum::actingAs($this->employee);
+
+        $scheduledDate = Carbon::create(2026, 7, 10)->toDateString();
+        $otherMonthDate = Carbon::create(2026, 8, 3)->toDateString();
+
+        DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $this->employee->id,
+            'work_date' => $scheduledDate,
+        ]));
+
+        DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $this->employee->id,
+            'work_date' => $otherMonthDate,
+        ]));
+
+        $this->getJson('/api/employee/leaves')
+            ->assertOk()
+            ->assertJsonPath('data.registration_open', true)
+            ->assertJsonPath('data.allowed_months.0', '2026-07')
+            ->assertJsonPath('data.scheduled_dates', [$scheduledDate]);
+
+        Carbon::setTestNow();
+    }
+
     public function test_employee_can_register_leave_during_window(): void
     {
         Carbon::setTestNow(Carbon::create(2026, 6, 22, 10, 0, 0));

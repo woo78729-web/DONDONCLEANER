@@ -64,6 +64,7 @@ export default function EmployeeLeavePage() {
   const [leaves, setLeaves] = useState([]);
   const [baselineDateLeaves, setBaselineDateLeaves] = useState(() => new Set());
   const [draftDateLeaves, setDraftDateLeaves] = useState(() => new Set());
+  const [scheduledDates, setScheduledDates] = useState(() => new Set());
   const [selectedWeekdays, setSelectedWeekdays] = useState(() => new Set());
   const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
   const [note, setNote] = useState('');
@@ -101,12 +102,14 @@ export default function EmployeeLeavePage() {
       const baseline = extractDateLeaveKeys(nextLeaves);
       const nextAllowedMonths = result.data.allowed_months || [];
       const defaultMonth = result.data.default_month || nextAllowedMonths[0];
+      const nextScheduledDates = new Set(result.data.scheduled_dates || []);
 
       setRegistrationOpen(Boolean(result.data.registration_open));
       setRegistrationMessage(result.data.registration_message || '');
       setAllowedMonths(nextAllowedMonths);
       setIsNewEmployeeWindow(Boolean(result.data.is_new_employee_window));
       setLeaves(nextLeaves);
+      setScheduledDates(nextScheduledDates);
       setBaselineDateLeaves(baseline);
       setDraftDateLeaves(new Set(baseline));
 
@@ -148,7 +151,7 @@ export default function EmployeeLeavePage() {
   }
 
   function handleDayClick(dateKey) {
-    if (!registrationOpen || busy) {
+    if (!registrationOpen || busy || scheduledDates.has(dateKey)) {
       return;
     }
 
@@ -176,7 +179,9 @@ export default function EmployeeLeavePage() {
   }
 
   async function handleSaveDates() {
-    const toAdd = [...draftDateLeaves].filter((dateKey) => !baselineDateLeaves.has(dateKey));
+    const toAdd = [...draftDateLeaves].filter(
+      (dateKey) => !baselineDateLeaves.has(dateKey) && !scheduledDates.has(dateKey),
+    );
     const toRemove = [...baselineDateLeaves].filter((dateKey) => !draftDateLeaves.has(dateKey));
 
     if (!toAdd.length && !toRemove.length) {
@@ -379,7 +384,7 @@ export default function EmployeeLeavePage() {
 
         {mode === 'date' ? (
           <>
-            <p className="hint">請在月曆複選指定日期休假，每週固定休請改用下方「每週固定休息」。</p>
+            <p className="hint">請在月曆複選指定日期休假；已有排班的日期會顯示為灰色且無法選擇。每週固定休請改用下方「每週固定休息」。</p>
             <LeaveMonthCalendar
               visibleMonth={visibleMonth}
               onMonthChange={handleMonthChange}
@@ -387,6 +392,7 @@ export default function EmployeeLeavePage() {
               employeeId={employeeId}
               baselineDateLeaves={baselineDateLeaves}
               draftDateLeaves={draftDateLeaves}
+              scheduledDates={scheduledDates}
               allowedMonths={allowedMonths}
               onDayClick={handleDayClick}
               busy={busy || loading || !registrationOpen}

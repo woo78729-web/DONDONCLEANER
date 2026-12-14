@@ -184,6 +184,37 @@ class SchedulePlanningSupport
     }
 
     /**
+     * @param  array<int, string>  $yearMonths  e.g. ['2026-07']
+     * @return array<int, string>  Y-m-d dates that already have a schedule
+     */
+    public static function scheduledDatesForMonths(int $userId, array $yearMonths): array
+    {
+        $yearMonths = array_values(array_unique(array_filter($yearMonths)));
+
+        if ($yearMonths === []) {
+            return [];
+        }
+
+        $query = DailySchedule::query()->where('user_id', $userId);
+
+        $query->where(function ($outer) use ($yearMonths) {
+            foreach ($yearMonths as $month) {
+                $start = Carbon::parse($month.'-01')->startOfMonth();
+                $end = $start->copy()->endOfMonth();
+                $outer->orWhereBetween('work_date', [$start->toDateString(), $end->toDateString()]);
+            }
+        });
+
+        return $query
+            ->orderBy('work_date')
+            ->pluck('work_date')
+            ->map(fn ($date) => Carbon::parse($date)->format('Y-m-d'))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param  array<int, string>  $areas
      * @return array<string, mixed>
      */

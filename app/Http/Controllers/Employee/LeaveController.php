@@ -23,12 +23,22 @@ class LeaveController extends Controller
             ->get()
             ->map(fn (EmployeeLeave $leave) => SchedulePlanningSupport::leavePayload($leave));
 
+        $scheduleMonths = $registration['allowed_months'];
+
+        if ($scheduleMonths === [] && $registration['default_month']) {
+            $scheduleMonths = [$registration['default_month']];
+        }
+
         return $this->success([
             'registration_open' => $registration['registration_open'],
             'registration_message' => $registration['registration_message'],
             'allowed_months' => $registration['allowed_months'],
             'default_month' => $registration['default_month'],
             'is_new_employee_window' => $registration['is_new_employee_window'],
+            'scheduled_dates' => SchedulePlanningSupport::scheduledDatesForMonths(
+                (int) $user->id,
+                $scheduleMonths,
+            ),
             'leaves' => $leaves,
         ], '假期查詢成功');
     }
