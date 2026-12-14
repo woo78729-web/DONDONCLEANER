@@ -150,6 +150,10 @@ class MailMergeSupport
             return 'merge:'.$schedule->mail_merge_group_id;
         }
 
+        if ($schedule->cleaning_project_id) {
+            return 'project:'.(int) $schedule->cleaning_project_id;
+        }
+
         return MailRecipientSupport::customerPostageKey($schedule);
     }
 

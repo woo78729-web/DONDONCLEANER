@@ -247,6 +247,10 @@ class MaintenanceRecordController extends Controller
                 ->limit(200)
                 ->get()
                 ->reject(function (DailySchedule $schedule) {
+                    if (MailTrackingSupport::projectAlreadyMailed($schedule)) {
+                        return true;
+                    }
+
                     $report = $schedule->dailyReport;
 
                     if (! $report || $report->invoice_sent) {
@@ -278,6 +282,7 @@ class MaintenanceRecordController extends Controller
                 ->orderByDesc('created_at')
                 ->limit(100)
                 ->get()
+                ->reject(fn (DailyReport $report) => MailTrackingSupport::projectAlreadyMailed($report->dailySchedule))
         )->map(fn (DailyReport $report) => $this->reportMailPayload($report));
 
         $sentMonth = $this->sentMailRecordsForMonth($year, $month);
@@ -438,6 +443,10 @@ class MaintenanceRecordController extends Controller
 
         $schedule->save();
 
+        if ($schedule->invoice_sent) {
+            MailTrackingSupport::propagateProjectMailSent($schedule);
+        }
+
         return $this->success(
             $this->scheduleMailPayload($schedule->fresh()->load('user:id,name,account')),
             ! empty($validated['invoice_sent']) && ! $wasSent
@@ -477,6 +486,10 @@ class MaintenanceRecordController extends Controller
 
         if ($report->isDirty()) {
             $report->save();
+        }
+
+        if ($schedule?->invoice_sent) {
+            MailTrackingSupport::propagateProjectMailSent($schedule);
         }
 
         return $this->success(

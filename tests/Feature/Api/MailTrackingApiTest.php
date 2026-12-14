@@ -608,4 +608,120 @@ class MailTrackingApiTest extends TestCase
 
         $this->assertFalse($currentMonthScheduleIds->contains($schedule->id));
     }
+
+    public function test_project_with_two_technicians_is_one_mail_after_sending(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $first = User::query()->create([
+            'account' => 'emp-a',
+            'password' => Hash::make('password123'),
+            'name' => '師傅甲',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+        $second = User::query()->create([
+            'account' => 'emp-b',
+            'password' => Hash::make('password123'),
+            'name' => '師傅乙',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $project = CleaningProject::query()->create([
+            'project_code' => 'PTEST-TWO',
+            'status' => CleaningProject::STATUS_IN_PROGRESS,
+            'customer_name' => '洪文政',
+            'customer_phone' => '0905670286',
+            'customer_address' => '臺東縣關山鎮',
+            'customer_source' => 'line',
+            'total_ac_units' => 24,
+            'ac_units' => 24,
+            'cleaning_price' => 25200,
+            'needs_invoice' => true,
+            'needs_mail' => true,
+            'pricing_lines' => [
+                ['ac_units' => 24, 'unit_price' => 1000, 'invoice_type' => 'duplicate', 'charge_customer_tax' => true],
+            ],
+            'planned_start_date' => '2026-12-03',
+            'planned_end_date' => '2026-12-04',
+        ]);
+
+        $lines = [[
+            'ac_units' => 12,
+            'unit_price' => 1000,
+            'invoice_type' => 'duplicate',
+            'charge_customer_tax' => true,
+        ]];
+
+        $sent = DailySchedule::query()->create($this->scheduleAttributes([
+            'cleaning_project_id' => $project->id,
+            'schedule_kind' => CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+            'user_id' => $first->id,
+            'work_date' => '2026-12-04',
+            'needs_invoice' => true,
+            'needs_mail' => true,
+            'pricing_lines' => $lines,
+            'ac_units' => 12,
+            'cleaning_price' => 12600,
+        ]));
+
+        $other = DailySchedule::query()->create($this->scheduleAttributes([
+            'cleaning_project_id' => $project->id,
+            'schedule_kind' => CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+            'user_id' => $second->id,
+            'work_date' => '2026-12-03',
+            'needs_invoice' => true,
+            'needs_mail' => true,
+            'pricing_lines' => $lines,
+            'ac_units' => 12,
+            'cleaning_price' => 12600,
+        ]));
+
+        DailyReport::query()->create([
+            'schedule_id' => $other->id,
+            'planned_units' => 12,
+            'completed_units' => 12,
+            'needs_invoice_and_mail' => true,
+            'collected_amount' => 0,
+            'paid_to_company' => true,
+        ]);
+
+        DailySchedule::query()->create($this->scheduleAttributes([
+            'cleaning_project_id' => $project->id,
+            'schedule_kind' => CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK,
+            'user_id' => $first->id,
+            'work_date' => '2026-12-03',
+            'needs_invoice' => true,
+            'needs_mail' => true,
+            'ac_units' => 0,
+            'cleaning_price' => 0,
+            'pricing_lines' => [],
+        ]));
+
+        $this->patchJson('/api/admin/schedules/'.$sent->id.'/mail-tracking', [
+            'invoice_sent' => true,
+            'mailed_at' => '2026-12-04',
+        ])->assertOk();
+
+        $other->refresh();
+        $this->assertTrue((bool) $other->invoice_sent);
+        $this->assertTrue((bool) $other->dailyReport->invoice_sent);
+
+        $pending = $this->getJson('/api/admin/mail-tracking?year_month=2026-12')->assertOk();
+
+        $pendingProjectIds = collect($pending->json('data.pending.schedules'))
+            ->pluck('cleaning_project_id')
+            ->merge(
+                collect($pending->json('data.pending.reports'))
+                    ->pluck('daily_schedule.cleaning_project_id')
+            );
+
+        $this->assertFalse($pendingProjectIds->contains($project->id));
+        $this->assertSame(1, $pending->json('data.totals.schedule_postage_count'));
+    }
 }

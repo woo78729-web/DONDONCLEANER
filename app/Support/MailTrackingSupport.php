@@ -51,6 +51,10 @@ class MailTrackingSupport
 
     public static function scheduleRequiresMailTracking(DailySchedule $schedule): bool
     {
+        if ($schedule->schedule_kind === CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK) {
+            return false;
+        }
+
         if (! (bool) $schedule->needs_mail) {
             return false;
         }
@@ -165,6 +169,78 @@ class MailTrackingSupport
         ];
     }
 
+    public static function projectAlreadyMailed(?DailySchedule $schedule): bool
+    {
+        if (! $schedule?->cleaning_project_id) {
+            return false;
+        }
+
+        return DailySchedule::query()
+            ->where('cleaning_project_id', $schedule->cleaning_project_id)
+            ->where('schedule_kind', '!=', CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK)
+            ->where('invoice_sent', true)
+            ->exists();
+    }
+
+    public static function propagateProjectMailSent(DailySchedule $schedule): void
+    {
+        if (! $schedule->invoice_sent) {
+            return;
+        }
+
+        self::markLinkedReportSent($schedule);
+
+        if (! $schedule->cleaning_project_id) {
+            return;
+        }
+
+        $siblings = DailySchedule::query()
+            ->with('dailyReport')
+            ->where('cleaning_project_id', $schedule->cleaning_project_id)
+            ->where('id', '!=', $schedule->id)
+            ->where('schedule_kind', '!=', CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK)
+            ->get();
+
+        foreach ($siblings as $sibling) {
+            foreach ([
+                'mail_recipient',
+                'mail_phone',
+                'mail_address',
+                'invoice_tax_id',
+                'invoice_title',
+                'mail_tracking_number',
+            ] as $field) {
+                $sibling->{$field} = $schedule->{$field};
+            }
+
+            if (! $sibling->invoice_sent) {
+                $sibling->invoice_sent = true;
+                $sibling->invoice_sent_at = $schedule->invoice_sent_at ?? now();
+                $sibling->mailed_at = $schedule->mailed_at;
+            }
+
+            $sibling->save();
+            self::markLinkedReportSent($sibling, $schedule);
+        }
+    }
+
+    private static function markLinkedReportSent(DailySchedule $schedule, ?DailySchedule $source = null): void
+    {
+        $source ??= $schedule;
+        $report = $schedule->relationLoaded('dailyReport')
+            ? $schedule->dailyReport
+            : $schedule->dailyReport()->first();
+
+        if (! $report || ! self::reportRequiresMailTracking($report) || $report->invoice_sent) {
+            return;
+        }
+
+        $report->invoice_sent = true;
+        $report->invoice_sent_at = $source->invoice_sent_at ?? now();
+        $report->mailed_at = $source->mailed_at;
+        $report->save();
+    }
+
     public static function isPrimaryMailSchedule(DailySchedule $schedule): bool
     {
         $part = self::parseMultiAddressPart($schedule);
@@ -179,11 +255,7 @@ class MailTrackingSupport
     public static function mailOrderGroupKey(DailySchedule $schedule): string
     {
         if ($schedule->cleaning_project_id) {
-            return sprintf(
-                'project:%d:%s',
-                (int) $schedule->cleaning_project_id,
-                $schedule->work_date?->format('Y-m-d') ?? ''
-            );
+            return 'project:'.(int) $schedule->cleaning_project_id;
         }
 
         $part = self::parseMultiAddressPart($schedule);
