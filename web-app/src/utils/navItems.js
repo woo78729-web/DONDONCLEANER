@@ -58,6 +58,14 @@ export function getNavItems(user) {
 
   pushItem(items, user, {
     permission: 'schedules.manage',
+    to: '/admin/customer-wash-reminders',
+    label: '回訪提醒',
+    shortLabel: '回訪',
+    tabOrder: prefersSchedulesHome ? 2.15 : 2.15,
+  });
+
+  pushItem(items, user, {
+    permission: 'schedules.manage',
     to: '/admin/leaves',
     end: true,
     label: '排假行事曆',

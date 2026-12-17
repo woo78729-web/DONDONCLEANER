@@ -16,6 +16,7 @@ import AdminScheduleDayPage from './pages/AdminScheduleDayPage';
 import AdminProjectsPage from './pages/AdminProjectsPage';
 import EmergencyMaintenancePage from './pages/EmergencyMaintenancePage';
 import PhoneLookupPage from './pages/PhoneLookupPage';
+import AdminCustomerWashReminderPage from './pages/AdminCustomerWashReminderPage';
 import MaintenanceRecordsPage from './pages/MaintenanceRecordsPage';
 import MailTrackingPage from './pages/MailTrackingPage';
 import RemittanceTrackingPage from './pages/RemittanceTrackingPage';
@@ -62,6 +63,7 @@ export default function App() {
             <Route path="/admin/schedules/day/:date" element={<AdminScheduleDayPage />} />
             <Route path="/admin/leaves" element={<AdminLeaveCalendarPage />} />
             <Route path="/admin/projects" element={<AdminProjectsPage />} />
+            <Route path="/admin/customer-wash-reminders" element={<AdminCustomerWashReminderPage />} />
           </Route>
 
           <Route element={<ProtectedRoute permission="phone.lookup" />}>

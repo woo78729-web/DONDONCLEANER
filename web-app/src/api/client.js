@@ -513,6 +513,22 @@ class AcCleaningApi {
     return this.request('GET', '/admin/customer-lookup', { params: { phone } });
   }
 
+  getCustomerWashReminders() {
+    return this.request('GET', '/admin/customer-wash-reminders');
+  }
+
+  contactCustomerWashReminder(customerKey) {
+    return this.request('POST', '/admin/customer-wash-reminders/contact', {
+      body: { customer_key: customerKey },
+    });
+  }
+
+  clearCustomerWashReminder(customerKey) {
+    return this.request('POST', '/admin/customer-wash-reminders/clear', {
+      body: { customer_key: customerKey },
+    });
+  }
+
   getMaintenanceRecords(filters = {}) {
     return this.request('GET', '/admin/maintenance-records', { params: filters });
   }

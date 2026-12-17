@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\CleaningProjectController as AdminCleaningProject
 use App\Http\Controllers\Admin\DailyAnnouncementController as AdminDailyAnnouncementController;
 use App\Http\Controllers\Admin\LegacyLedgerController as AdminLegacyLedgerController;
 use App\Http\Controllers\Admin\CustomerLookupController;
+use App\Http\Controllers\Admin\CustomerWashReminderController;
 use App\Http\Controllers\Admin\MaintenanceRecordController;
 use App\Http\Controllers\Admin\RemittanceTrackingController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
@@ -40,6 +41,9 @@ Route::middleware('auth:sanctum')->group(function () {
 Route::middleware(['auth:sanctum', 'role:admin|customer_service'])->prefix('admin')->group(function () {
     Route::get('/users', [AdminUserController::class, 'index']);
     Route::get('/customer-lookup', CustomerLookupController::class);
+    Route::get('/customer-wash-reminders', [CustomerWashReminderController::class, 'index']);
+    Route::post('/customer-wash-reminders/contact', [CustomerWashReminderController::class, 'contact']);
+    Route::post('/customer-wash-reminders/clear', [CustomerWashReminderController::class, 'clear']);
     Route::get('/projects', [AdminCleaningProjectController::class, 'index']);
     Route::post('/projects', [AdminCleaningProjectController::class, 'store']);
     Route::get('/projects/{project}', [AdminCleaningProjectController::class, 'show']);
