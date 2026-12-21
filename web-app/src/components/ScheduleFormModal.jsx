@@ -60,7 +60,46 @@ export function ScheduleFormModal({
   const [validationError, setValidationError] = useState('');
   const [entryKind, setEntryKind] = useState('job');
   const [savingLeave, setSavingLeave] = useState(false);
+  const [mergeCandidates, setMergeCandidates] = useState([]);
   const isLeave = entryKind === 'leave' && !editId;
+
+  useEffect(() => {
+    if (!open || !form.needs_mail || form.mail_pickup) {
+      setMergeCandidates([]);
+      return undefined;
+    }
+
+    const phone = form.mail_phone || form.customer_phone;
+    const address = form.mail_address || form.customer_address;
+    if (!phone && !address) {
+      setMergeCandidates([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api.getMailMergeCandidates({
+        phone,
+        address,
+        exclude_schedule_id: editId || undefined,
+      })
+        .then((result) => {
+          if (!cancelled) {
+            setMergeCandidates(result.data?.items || []);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setMergeCandidates([]);
+          }
+        });
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, editId, form.needs_mail, form.mail_pickup, form.mail_phone, form.customer_phone, form.mail_address, form.customer_address]);
 
   useEffect(() => {
     if (open) {
@@ -165,6 +204,8 @@ export function ScheduleFormModal({
     if (!checked) {
       onChange(patchScheduleForm(form, {
         needs_mail: false,
+        mail_pickup: false,
+        merge_schedule_ids: [],
         mail_same_as_customer: false,
         mail_recipient: '',
         mail_phone: '',
@@ -917,6 +958,48 @@ export function ScheduleFormModal({
                     />
                   </label>
                 </div>
+
+                <label className="field field-checkbox" style={{ marginTop: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.mail_pickup)}
+                    onChange={(e) => handleChange({
+                      mail_pickup: e.target.checked,
+                      merge_schedule_ids: e.target.checked ? [] : form.merge_schedule_ids,
+                    })}
+                  />
+                  <span>客戶自取（不用郵資）</span>
+                </label>
+
+                {!form.mail_pickup && mergeCandidates.length > 0 && (
+                  <div style={{ marginTop: 12 }}>
+                    <span className="field-label">合併</span>
+                    <p className="hint">同地址或同戶、不同天的待寄件可以勾選，合併成一筆，郵資只算一次。</p>
+                    {mergeCandidates.map((item) => {
+                      const checked = (form.merge_schedule_ids || []).includes(item.id);
+
+                      return (
+                        <label key={item.id} className="field field-checkbox field-checkbox--sub">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const current = form.merge_schedule_ids || [];
+                              handleChange({
+                                merge_schedule_ids: e.target.checked
+                                  ? [...current, item.id]
+                                  : current.filter((id) => id !== item.id),
+                              });
+                            }}
+                          />
+                          <span>
+                            {item.work_date} · {item.customer_name || '未填名稱'} · {item.mail_address || '未填地址'}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}

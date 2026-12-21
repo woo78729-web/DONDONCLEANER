@@ -69,6 +69,45 @@ class MailTrackingSupport
     }
 
     /**
+     * 從郵寄清單拿掉這一筆，訂單與回報都保留。
+     */
+    public static function detachMailFromOrder(DailySchedule $schedule): void
+    {
+        $schedule->loadMissing('cleaningProject');
+        $targets = collect([$schedule]);
+
+        if ($schedule->mail_merge_group_id) {
+            $targets = $targets->merge(
+                DailySchedule::query()
+                    ->where('mail_merge_group_id', $schedule->mail_merge_group_id)
+                    ->get()
+            );
+        }
+
+        if ($schedule->cleaning_project_id) {
+            $targets = $targets->merge(
+                DailySchedule::query()
+                    ->where('cleaning_project_id', $schedule->cleaning_project_id)
+                    ->get()
+            );
+
+            $project = $schedule->cleaningProject;
+
+            if ($project) {
+                $project->needs_mail = false;
+                $project->mail_recipient = null;
+                $project->mail_phone = null;
+                $project->mail_address = null;
+                $project->save();
+            }
+        }
+
+        foreach ($targets->unique('id') as $target) {
+            self::clearScheduleMail($target);
+        }
+    }
+
+    /**
      * @return array{units:int, amount:int}
      */
     public static function resolveMailBilling(DailySchedule $schedule, ?DailyReport $report = null): array
@@ -381,6 +420,35 @@ class MailTrackingSupport
                 return true;
             })
             ->values();
+    }
+
+    private static function clearScheduleMail(DailySchedule $schedule): void
+    {
+        $schedule->needs_mail = false;
+        $schedule->mail_pickup = false;
+        $schedule->mail_recipient = null;
+        $schedule->mail_phone = null;
+        $schedule->mail_address = null;
+        $schedule->mail_tracking_number = null;
+        $schedule->mail_merge_group_id = null;
+        $schedule->invoice_sent = false;
+        $schedule->invoice_sent_at = null;
+        $schedule->mailed_at = null;
+        $schedule->save();
+
+        $report = $schedule->dailyReport()->first();
+
+        if (! $report) {
+            return;
+        }
+
+        $report->needs_invoice_and_mail = false;
+        $report->needs_receipt_and_mail = false;
+        $report->invoice_sent = false;
+        $report->invoice_sent_at = null;
+        $report->mailed_at = null;
+        $report->temporary_postage = 0;
+        $report->save();
     }
 
     /**

@@ -20,6 +20,11 @@ class MailRecipientSupport
         return self::normalizePhone($schedule->mail_phone ?: $schedule->customer_phone);
     }
 
+    public static function normalizedMailAddress(DailySchedule $schedule): string
+    {
+        return self::normalizeText($schedule->mail_address ?: $schedule->customer_address);
+    }
+
     public static function recipientKey(DailySchedule $schedule): string
     {
         $date = $schedule->work_date?->format('Y-m-d') ?? '';
@@ -31,7 +36,7 @@ class MailRecipientSupport
 
     public static function postageAmountFor(DailySchedule $schedule, bool $needsMail, ?int $excludeReportId = null): int
     {
-        if (! $needsMail) {
+        if (! $needsMail || $schedule->mail_pickup) {
             return 0;
         }
 

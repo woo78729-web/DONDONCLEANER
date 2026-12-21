@@ -211,7 +211,9 @@ function mergeProjectMailRows(projectId, rows) {
     dateEnd: null,
     employee: [...new Set(sortedRows.map((row) => row.employee).filter((name) => name && name !== '-'))].join('、') || primary.employee,
     type: primary.type,
-    status: sortedRows.every((row) => row.status === '已寄件完成') ? '已寄件完成' : '待處理',
+    status: sortedRows.every((row) => row.status === '已寄件完成' || row.status === '客戶自取')
+      ? (sortedRows.some((row) => row.mailPickup) ? '客戶自取' : '已寄件完成')
+      : (sortedRows.some((row) => row.mailPickup) ? '客戶自取' : '待處理'),
   };
 }
 
@@ -250,7 +252,9 @@ function mergeMailGroupRows(groupId, rows) {
     dateEnd: earliestDate !== latestDate ? latestDate : null,
     employee: [...new Set(sortedRows.map((row) => row.employee).filter((name) => name && name !== '-'))].join('、') || primary.employee,
     type: sortedRows.map((row) => row.type).filter(Boolean).join('、') || primary.type,
-    status: sortedRows.every((row) => row.status === '已寄件完成') ? '已寄件完成' : '待處理',
+    status: sortedRows.every((row) => row.status === '已寄件完成' || row.status === '客戶自取')
+      ? (sortedRows.some((row) => row.mailPickup) ? '客戶自取' : '已寄件完成')
+      : (sortedRows.some((row) => row.mailPickup) ? '客戶自取' : '待處理'),
   };
 }
 
@@ -375,7 +379,8 @@ function mapScheduleRow(schedule) {
     address: schedule.mail_address || schedule.customer_address,
     trackingNumber: schedule.mail_tracking_number,
     sentAt: schedule.mailed_at || schedule.invoice_sent_at,
-    status: schedule.invoice_sent ? '已寄件完成' : '待處理',
+    mailPickup: Boolean(schedule.mail_pickup),
+    status: schedule.invoice_sent ? (schedule.mail_pickup ? '客戶自取' : '已寄件完成') : (schedule.mail_pickup ? '客戶自取' : '待處理'),
   };
 }
 
@@ -405,7 +410,10 @@ function mapReportRow(report) {
     address: schedule?.mail_address || schedule?.customer_address,
     trackingNumber: schedule?.mail_tracking_number,
     sentAt: report.mailed_at || report.invoice_sent_at,
-    status: report.invoice_sent ? '已寄件完成' : '待處理',
+    mailPickup: Boolean(schedule?.mail_pickup),
+    status: report.invoice_sent
+      ? (schedule?.mail_pickup ? '客戶自取' : '已寄件完成')
+      : (schedule?.mail_pickup ? '客戶自取' : '待處理'),
   };
 }
 

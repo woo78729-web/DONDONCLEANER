@@ -434,6 +434,7 @@ class MaintenanceRecordController extends Controller
             'mail_tracking_number' => ['nullable', 'string', 'max:50'],
             'invoice_sent' => ['nullable', 'boolean'],
             'mailed_at' => ['nullable', 'date'],
+            'mail_pickup' => ['nullable', 'boolean'],
         ]);
 
         $this->applyMailTrackingFields($schedule, $validated);
@@ -442,6 +443,7 @@ class MaintenanceRecordController extends Controller
         $this->applyScheduleMailSentState($schedule, $validated, $wasSent);
 
         $schedule->save();
+        $this->syncPickupPostage($schedule);
 
         if ($schedule->invoice_sent) {
             MailTrackingSupport::propagateProjectMailSent($schedule);
@@ -470,6 +472,7 @@ class MaintenanceRecordController extends Controller
             'mail_tracking_number' => ['nullable', 'string', 'max:50'],
             'invoice_sent' => ['nullable', 'boolean'],
             'mailed_at' => ['nullable', 'date'],
+            'mail_pickup' => ['nullable', 'boolean'],
         ]);
 
         $schedule = $report->dailySchedule;
@@ -480,6 +483,7 @@ class MaintenanceRecordController extends Controller
             $this->applyMailTrackingFields($schedule, $validated);
             $this->applyScheduleMailSentState($schedule, $validated, $wasScheduleSent);
             $schedule->save();
+            $this->syncPickupPostage($schedule);
         }
 
         $this->applyReportMailSentState($report, $validated, $wasReportSent);
@@ -520,6 +524,23 @@ class MaintenanceRecordController extends Controller
         $report->save();
 
         return $this->success($report->fresh()->load('dailySchedule.user:id,name,account'), '回報寄件狀態已更新');
+    }
+
+    public function mergeCandidates(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'phone' => ['nullable', 'string', 'max:50'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'exclude_schedule_id' => ['nullable', 'integer'],
+        ]);
+
+        return $this->success([
+            'items' => MailMergeSupport::mergeCandidates(
+                $validated['phone'] ?? null,
+                $validated['address'] ?? null,
+                isset($validated['exclude_schedule_id']) ? (int) $validated['exclude_schedule_id'] : null,
+            ),
+        ], '可合併寄件查詢成功');
     }
 
     public function mergeMailTracking(Request $request): JsonResponse
@@ -605,6 +626,7 @@ class MaintenanceRecordController extends Controller
             'mail_tracking_number' => $schedule->mail_tracking_number,
             'mail_merge_group_id' => $schedule->mail_merge_group_id,
             'needs_mail' => (bool) $schedule->needs_mail,
+            'mail_pickup' => (bool) $schedule->mail_pickup,
             'needs_invoice' => (bool) $schedule->needs_invoice,
             'needs_receipt' => (bool) $schedule->needs_receipt,
             'invoice_sent' => (bool) $schedule->invoice_sent,
@@ -660,6 +682,7 @@ class MaintenanceRecordController extends Controller
                 'mail_tracking_number' => $schedule->mail_tracking_number,
                 'mail_merge_group_id' => $schedule->mail_merge_group_id,
                 'needs_mail' => (bool) $schedule->needs_mail,
+                'mail_pickup' => (bool) $schedule->mail_pickup,
                 'needs_invoice' => (bool) $schedule->needs_invoice,
                 'needs_receipt' => (bool) $schedule->needs_receipt,
                 'invoice_planned_date' => $schedule->invoice_planned_date?->format('Y-m-d'),
@@ -712,6 +735,21 @@ class MaintenanceRecordController extends Controller
                 ? trim((string) $validated[$field])
                 : null;
         }
+
+        if (array_key_exists('mail_pickup', $validated)) {
+            $schedule->mail_pickup = (bool) $validated['mail_pickup'];
+        }
+    }
+
+    private function syncPickupPostage(DailySchedule $schedule): void
+    {
+        if ($schedule->mail_merge_group_id) {
+            MailMergeSupport::syncGroupPostage($schedule->mail_merge_group_id);
+
+            return;
+        }
+
+        MailMergeSupport::resyncSchedulePostage($schedule->fresh(['dailyReport']) ?? $schedule);
     }
 
     /**

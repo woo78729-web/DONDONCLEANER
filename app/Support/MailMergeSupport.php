@@ -116,7 +116,8 @@ class MailMergeSupport
                 continue;
             }
 
-            $postage = $schedule->id === $primaryScheduleId
+            $pickup = $schedules->contains(fn (DailySchedule $item) => (bool) $item->mail_pickup);
+            $postage = ! $pickup && $schedule->id === $primaryScheduleId
                 ? EmployeeReportSupport::POSTAGE_AMOUNT
                 : 0;
 
@@ -180,6 +181,59 @@ class MailMergeSupport
     }
 
     /**
+     * @return list<array<string, mixed>>
+     */
+    public static function mergeCandidates(?string $phone, ?string $address, ?int $excludeScheduleId = null): array
+    {
+        $phoneKey = preg_replace('/\D+/', '', (string) $phone) ?? '';
+        $addressKey = mb_strtolower(trim((string) $address));
+
+        if ($phoneKey === '' && $addressKey === '') {
+            return [];
+        }
+
+        return DailySchedule::query()
+            ->where('needs_mail', true)
+            ->where('invoice_sent', false)
+            ->when($excludeScheduleId, fn ($query) => $query->where('id', '!=', $excludeScheduleId))
+            ->orderByDesc('work_date')
+            ->limit(80)
+            ->get()
+            ->filter(function (DailySchedule $schedule) use ($phoneKey, $addressKey) {
+                $samePhone = $phoneKey !== '' && MailRecipientSupport::normalizedCustomerPhone($schedule) === $phoneKey;
+                $sameAddress = $addressKey !== '' && MailRecipientSupport::normalizedMailAddress($schedule) === $addressKey;
+
+                return $samePhone || $sameAddress;
+            })
+            ->take(20)
+            ->map(fn (DailySchedule $schedule) => [
+                'id' => $schedule->id,
+                'work_date' => $schedule->work_date?->format('Y-m-d'),
+                'customer_name' => $schedule->customer_name,
+                'mail_address' => $schedule->mail_address ?: $schedule->customer_address,
+                'mail_phone' => $schedule->mail_phone ?: $schedule->customer_phone,
+                'mail_pickup' => (bool) $schedule->mail_pickup,
+                'mail_merge_group_id' => $schedule->mail_merge_group_id,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<int>  $otherIds
+     */
+    public static function mergeWithExisting(DailySchedule $schedule, array $otherIds): void
+    {
+        $ids = array_values(array_unique(array_map('intval', [...$otherIds, $schedule->id])));
+
+        if (count($ids) < 2) {
+            return;
+        }
+
+        self::mergeSchedules($ids);
+    }
+
+    /**
      * @param  Collection<int, DailySchedule>  $schedules
      */
     private static function assertMergeable(Collection $schedules): void
@@ -189,9 +243,14 @@ class MailMergeSupport
             ->filter()
             ->unique()
             ->values();
+        $addresses = $schedules
+            ->map(fn (DailySchedule $schedule) => MailRecipientSupport::normalizedMailAddress($schedule))
+            ->filter()
+            ->unique()
+            ->values();
 
-        if ($phones->count() !== 1) {
-            throw new \InvalidArgumentException('合併寄件需為同一客戶電話');
+        if ($phones->count() !== 1 && $addresses->count() !== 1) {
+            throw new \InvalidArgumentException('合併寄件需為同一地址或同一電話');
         }
 
         foreach ($schedules as $schedule) {

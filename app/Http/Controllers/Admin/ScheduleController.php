@@ -12,6 +12,7 @@ use App\Support\ScheduleDeletionSupport;
 use App\Support\ScheduleMutationPolicy;
 use App\Support\CleaningProjectSupport;
 use App\Support\SchedulePricing;
+use App\Support\MailMergeSupport;
 use App\Support\MailTrackingSupport;
 use App\Support\EmployeeReportSupport;
 use App\Support\TaitungServiceArea;
@@ -124,8 +125,17 @@ class ScheduleController extends Controller
         $validated = ScheduleCustomerServicePolicy::finalizePayload($validated, $request->user());
         $validated['created_by'] = $request->user()?->id;
 
+        $mergeIds = $validated['merge_schedule_ids'] ?? [];
+        unset($validated['merge_schedule_ids']);
+
         $schedule = DailySchedule::query()->create($validated);
         ScheduleBackfillSupport::createReportIfPastBackfill($schedule);
+
+        try {
+            $this->mergeMailIfRequested($schedule, $mergeIds);
+        } catch (\InvalidArgumentException $exception) {
+            return $this->error($exception->getMessage(), 422);
+        }
 
         return $this->success(
             $schedule->fresh()->load([
@@ -195,6 +205,7 @@ class ScheduleController extends Controller
             'notes' => $schedule->notes,
         ], $validated);
 
+        $mergeIds = $validated['merge_schedule_ids'] ?? [];
         $payload = ScheduleCustomerServicePolicy::preparePayload($payload, $request->user(), $schedule);
         $validated = $this->normalizeSchedulePayload($payload);
         $validated = ScheduleCustomerServicePolicy::finalizePayload($validated, $request->user(), $schedule);
@@ -235,6 +246,12 @@ class ScheduleController extends Controller
                 $overrides,
                 recalculateCollectedAmount: true,
             );
+        }
+
+        try {
+            $this->mergeMailIfRequested($schedule, $mergeIds);
+        } catch (\InvalidArgumentException $exception) {
+            return $this->error($exception->getMessage(), 422);
         }
 
         return $this->success(
@@ -342,6 +359,9 @@ class ScheduleController extends Controller
             'mail_phone' => ['nullable', 'string', 'max:50'],
             'mail_address' => ['nullable', 'string', 'max:255'],
             'needs_mail' => ['nullable', 'boolean'],
+            'mail_pickup' => ['nullable', 'boolean'],
+            'merge_schedule_ids' => ['nullable', 'array', 'max:20'],
+            'merge_schedule_ids.*' => ['integer'],
             'service_area' => ['nullable', 'string', Rule::in(TaitungServiceArea::values())],
             'customer_source' => [$required, 'string', Rule::in(CustomerSource::values())],
             'fb_display_name' => ['nullable', 'string', 'max:255'],
@@ -459,6 +479,8 @@ class ScheduleController extends Controller
         unset($payload['multi_address_part']);
         $needsMail = (bool) ($payload['needs_mail'] ?? false);
         $payload['needs_mail'] = $needsMail;
+        $payload['mail_pickup'] = $needsMail && (bool) ($payload['mail_pickup'] ?? false);
+        unset($payload['merge_schedule_ids']);
 
         if ($needsMail) {
             $payload['mail_recipient'] = isset($payload['mail_recipient']) && $payload['mail_recipient'] !== ''
@@ -578,6 +600,18 @@ class ScheduleController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * @param  list<int|string>  $mergeIds
+     */
+    private function mergeMailIfRequested(DailySchedule $schedule, array $mergeIds): void
+    {
+        if (! $schedule->needs_mail || $mergeIds === []) {
+            return;
+        }
+
+        MailMergeSupport::mergeWithExisting($schedule, $mergeIds);
     }
 
     private function formatTime(mixed $time): string

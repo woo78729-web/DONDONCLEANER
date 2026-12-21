@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'needs_receipt',
     'expects_company_remittance',
     'needs_mail',
+    'mail_pickup',
     'mail_recipient',
     'mail_phone',
     'mail_address',
@@ -91,6 +92,7 @@ class CleaningProject extends Model
             'needs_receipt' => 'boolean',
             'expects_company_remittance' => 'boolean',
             'needs_mail' => 'boolean',
+            'mail_pickup' => 'boolean',
             'invoice_sent' => 'boolean',
             'pricing_lines' => 'array',
         ];

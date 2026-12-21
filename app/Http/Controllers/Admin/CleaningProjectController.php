@@ -278,6 +278,7 @@ class CleaningProjectController extends Controller
             'mail_phone' => ['nullable', 'string', 'max:50'],
             'mail_address' => ['nullable', 'string', 'max:255'],
             'needs_mail' => ['nullable', 'boolean'],
+            'mail_pickup' => ['nullable', 'boolean'],
             'service_area' => ['nullable', 'string', Rule::in(TaitungServiceArea::values())],
             'customer_source' => ['required', 'string', Rule::in(CustomerSource::values())],
             'fb_display_name' => ['nullable', 'string', 'max:255'],

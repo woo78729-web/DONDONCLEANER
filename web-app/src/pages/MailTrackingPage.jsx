@@ -230,6 +230,7 @@ function buildScheduleDraft(schedule) {
     invoice_tax_id: schedule?.invoice_tax_id || '',
     invoice_title: schedule?.invoice_title || '',
     mail_tracking_number: schedule?.mail_tracking_number || '',
+    mail_pickup: Boolean(schedule?.mail_pickup),
     invoice_sent: Boolean(schedule?.invoice_sent),
     mailed_at: resolveMailedAt(schedule) || todayDateString(),
   };
@@ -245,6 +246,7 @@ function buildReportDraft(report) {
     invoice_tax_id: schedule?.invoice_tax_id || '',
     invoice_title: schedule?.invoice_title || '',
     mail_tracking_number: schedule?.mail_tracking_number || '',
+    mail_pickup: Boolean(schedule?.mail_pickup),
     invoice_sent: Boolean(report?.invoice_sent),
     mailed_at: resolveMailedAt(report) || todayDateString(),
   };
@@ -447,6 +449,17 @@ function MailTrackingEditModal({ item, kind, open, onClose, onSave, saving, sent
             <span className="hint">填寫後儲存，方便後續追蹤寄件狀態。</span>
           </label>
 
+          {!isManualPostage && (
+            <label className="field field-checkbox">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.mail_pickup)}
+                onChange={(event) => setDraft((previous) => ({ ...previous, mail_pickup: event.target.checked }))}
+              />
+              <span>客戶自取（不用郵資）</span>
+            </label>
+          )}
+
           <label className="field field-checkbox mail-tracking-modal__sent">
             <input
               type="checkbox"
@@ -577,7 +590,10 @@ function MailTrackingTable({
                   <div className="hint">專案合併</div>
                 )}
                 {row.mailMergeGroupId && (
-                  <div className="hint">合併寄件（28 元）</div>
+                  <div className="hint">{row.mailPickup ? '合併自取（不用郵資）' : '合併寄件（28 元）'}</div>
+                )}
+                {row.mailPickup && !row.mailMergeGroupId && (
+                  <div className="hint">客戶自取（不用郵資）</div>
                 )}
               </td>
               <td>{row.contactId || '-'}</td>
@@ -975,7 +991,7 @@ export default function MailTrackingPage() {
     )];
 
     if (scheduleIds.length < 2) {
-      setError('請至少勾選兩筆同一客戶的待寄項目');
+      setError('請至少勾選兩筆同地址或同電話的待寄項目');
       return;
     }
 
@@ -986,7 +1002,7 @@ export default function MailTrackingPage() {
     try {
       await api.mergeMailTracking({ schedule_ids: scheduleIds });
       setSelectedRowKeys([]);
-      setMessage('已合併寄件，郵資僅計 28 元');
+      setMessage('已合併，郵資只計一筆');
       await loadTracking(yearMonth);
     } catch (err) {
       setError(err.message);
@@ -1043,7 +1059,7 @@ export default function MailTrackingPage() {
         <div className="card-header">
           <div>
             <h2 className="card-title">發票／收據寄信追蹤</h2>
-            <p className="hint">郵寄、發票、收據項目會出現在此；同天同客戶（同電話）多址仍只計 28 元郵資。不同天同一客戶可勾選後「合併寄件」，也只計一次 28 元。</p>
+            <p className="hint">郵寄、發票、收據項目會出現在此。同地址或同電話、不同天的單可勾選後按「合併」，只計一次 28 元。客戶自取不用郵資。</p>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadTracking(yearMonth)} disabled={loading}>
             重新整理
@@ -1133,7 +1149,7 @@ export default function MailTrackingPage() {
             <div className="card-header">
               <div>
                 <h3 className="section-label mail-tracking-section-title">待寄清單</h3>
-                <p className="hint">勾選多筆同一客戶（同電話）後，可合併成一次寄出。補寄項目也可在此填寫金額後標記寄出。</p>
+                <p className="hint">勾選多筆同地址或同電話後，可合併成一次寄出。客戶自取請在該筆裡打勾，不用郵資。</p>
               </div>
               <button
                 type="button"
@@ -1141,7 +1157,7 @@ export default function MailTrackingPage() {
                 disabled={mergeSaving || selectedRowKeys.length < 2}
                 onClick={handleMergeMail}
               >
-                {mergeSaving ? '處理中…' : `合併寄件（已選 ${selectedRowKeys.length} 筆）`}
+                {mergeSaving ? '處理中…' : `合併（已選 ${selectedRowKeys.length} 筆）`}
               </button>
             </div>
             <MailTrackingTable

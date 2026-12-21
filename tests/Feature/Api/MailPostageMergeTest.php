@@ -426,4 +426,98 @@ class MailPostageMergeTest extends TestCase
         $this->assertSame(0, (int) $report->temporary_postage);
         $this->assertFalse((bool) $report->needs_invoice_and_mail);
     }
+
+    public function test_same_address_different_phone_can_merge_and_pickup_has_no_postage(): void
+    {
+        $admin = User::query()->create([
+            'account' => 'admin-pickup',
+            'password' => Hash::make('password123'),
+            'name' => '管理員',
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+        $employee = User::query()->create([
+            'account' => 'emp-pickup',
+            'password' => Hash::make('password123'),
+            'name' => '師傅',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $first = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $employee->id,
+            'work_date' => now()->subDay()->toDateString(),
+            'customer_phone' => '0911000111',
+            'mail_phone' => '0911000111',
+            'customer_address' => '台東市同一戶',
+            'mail_address' => '台東市同一戶',
+            'needs_mail' => true,
+            'needs_invoice' => true,
+        ]));
+        $second = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $employee->id,
+            'work_date' => now()->toDateString(),
+            'customer_phone' => '0922000222',
+            'mail_phone' => '0922000222',
+            'customer_address' => '台東市同一戶',
+            'mail_address' => '台東市同一戶',
+            'needs_mail' => true,
+            'needs_invoice' => true,
+        ]));
+
+        EmployeeReportSupport::createFromSchedule($first, [
+            'completed_units' => 11,
+            'needs_invoice_and_mail' => true,
+            'collected_amount' => 11000,
+        ]);
+        EmployeeReportSupport::createFromSchedule($second, [
+            'completed_units' => 11,
+            'needs_invoice_and_mail' => true,
+            'collected_amount' => 11000,
+        ]);
+
+        Sanctum::actingAs($admin);
+        $this->postJson('/api/admin/mail-tracking/merge', [
+            'schedule_ids' => [$first->id, $second->id],
+        ])->assertOk();
+
+        $this->assertSame(28, (int) $first->dailyReport()->firstOrFail()->temporary_postage);
+        $this->assertSame(0, (int) $second->dailyReport()->firstOrFail()->temporary_postage);
+
+        $pickup = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $employee->id,
+            'work_date' => now()->toDateString(),
+            'customer_phone' => '0933000333',
+            'needs_mail' => true,
+            'mail_pickup' => true,
+            'needs_receipt' => true,
+        ]));
+        $pickupReport = EmployeeReportSupport::createFromSchedule($pickup, [
+            'completed_units' => 11,
+            'needs_receipt_and_mail' => true,
+            'collected_amount' => 11000,
+        ]);
+        $this->assertSame(0, (int) $pickupReport->temporary_postage);
+
+        $this->patchJson('/api/admin/schedules/'.$pickup->id.'/mail-tracking', [
+            'mail_pickup' => true,
+            'invoice_sent' => true,
+            'mailed_at' => now()->toDateString(),
+        ])->assertOk();
+        $this->patchJson('/api/admin/schedules/'.$first->id.'/mail-tracking', [
+            'invoice_sent' => true,
+            'mailed_at' => now()->toDateString(),
+        ])->assertOk();
+        $this->patchJson('/api/admin/schedules/'.$second->id.'/mail-tracking', [
+            'invoice_sent' => true,
+            'mailed_at' => now()->toDateString(),
+        ])->assertOk();
+
+        $month = now()->format('Y-m');
+        $this->getJson('/api/admin/mail-tracking?year_month='.$month)
+            ->assertOk()
+            ->assertJsonPath('data.totals.schedule_postage_count', 1);
+    }
 }

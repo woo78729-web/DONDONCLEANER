@@ -549,6 +549,10 @@ class AcCleaningApi {
     return this.request('GET', '/admin/mail-tracking/history', { params });
   }
 
+  getMailMergeCandidates(params = {}) {
+    return this.request('GET', '/admin/mail-tracking/merge-candidates', { params });
+  }
+
   mergeMailTracking(payload) {
     return this.request('POST', '/admin/mail-tracking/merge', { body: payload });
   }

@@ -27,6 +27,10 @@ class MailPostageAccounting
         self::sentSchedulesForMonthQuery($year, $month)
             ->with('dailyReport')
             ->each(function (DailySchedule $schedule) use (&$keys) {
+                if ($schedule->mail_pickup) {
+                    return;
+                }
+
                 $report = $schedule->dailyReport;
 
                 if (
@@ -45,7 +49,7 @@ class MailPostageAccounting
             ->each(function (DailyReport $report) use (&$keys) {
                 $schedule = $report->dailySchedule;
 
-                if ($schedule) {
+                if ($schedule && ! $schedule->mail_pickup) {
                     $keys[MailMergeSupport::accountingPostageKey($schedule)] = true;
                 }
             });

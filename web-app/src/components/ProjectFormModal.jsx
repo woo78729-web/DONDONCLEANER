@@ -42,6 +42,7 @@ export function emptyProjectForm() {
     customer_phone: '',
     customer_address: '',
     needs_mail: false,
+    mail_pickup: false,
     mail_same_as_customer: false,
     mail_recipient: '',
     mail_phone: '',
@@ -86,6 +87,7 @@ export function ProjectFormModal({
     if (!checked) {
       handleChange({
         needs_mail: false,
+        mail_pickup: false,
         mail_same_as_customer: false,
         mail_recipient: '',
         mail_phone: '',
@@ -389,6 +391,14 @@ export function ProjectFormModal({
                     />
                   </label>
                 </div>
+                <label className="field field-checkbox" style={{ marginTop: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.mail_pickup)}
+                    onChange={(event) => handleChange({ mail_pickup: event.target.checked })}
+                  />
+                  <span>客戶自取（不用郵資）</span>
+                </label>
               </div>
             </div>
           )}
