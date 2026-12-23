@@ -432,6 +432,7 @@ class MaintenanceRecordController extends Controller
             'invoice_tax_id' => ['nullable', 'string', 'max:20'],
             'invoice_title' => ['nullable', 'string', 'max:255'],
             'mail_tracking_number' => ['nullable', 'string', 'max:50'],
+            'mail_note' => ['nullable', 'string', 'max:255'],
             'invoice_sent' => ['nullable', 'boolean'],
             'mailed_at' => ['nullable', 'date'],
             'mail_pickup' => ['nullable', 'boolean'],
@@ -470,6 +471,7 @@ class MaintenanceRecordController extends Controller
             'invoice_tax_id' => ['nullable', 'string', 'max:20'],
             'invoice_title' => ['nullable', 'string', 'max:255'],
             'mail_tracking_number' => ['nullable', 'string', 'max:50'],
+            'mail_note' => ['nullable', 'string', 'max:255'],
             'invoice_sent' => ['nullable', 'boolean'],
             'mailed_at' => ['nullable', 'date'],
             'mail_pickup' => ['nullable', 'boolean'],
@@ -624,6 +626,7 @@ class MaintenanceRecordController extends Controller
             'ac_units' => (int) $schedule->ac_units,
             'cleaning_price' => (int) $schedule->cleaning_price,
             'mail_tracking_number' => $schedule->mail_tracking_number,
+            'mail_note' => $schedule->mail_note,
             'mail_merge_group_id' => $schedule->mail_merge_group_id,
             'needs_mail' => (bool) $schedule->needs_mail,
             'mail_pickup' => (bool) $schedule->mail_pickup,
@@ -680,6 +683,7 @@ class MaintenanceRecordController extends Controller
                 'invoice_tax_id' => $schedule->invoice_tax_id,
                 'invoice_title' => $schedule->invoice_title,
                 'mail_tracking_number' => $schedule->mail_tracking_number,
+                'mail_note' => $schedule->mail_note,
                 'mail_merge_group_id' => $schedule->mail_merge_group_id,
                 'needs_mail' => (bool) $schedule->needs_mail,
                 'mail_pickup' => (bool) $schedule->mail_pickup,
@@ -724,6 +728,7 @@ class MaintenanceRecordController extends Controller
             'invoice_tax_id',
             'invoice_title',
             'mail_tracking_number',
+            'mail_note',
         ];
 
         foreach ($stringFields as $field) {

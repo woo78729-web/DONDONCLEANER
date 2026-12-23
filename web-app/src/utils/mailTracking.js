@@ -378,6 +378,7 @@ function mapScheduleRow(schedule) {
     phone: schedule.mail_phone || schedule.customer_phone,
     address: schedule.mail_address || schedule.customer_address,
     trackingNumber: schedule.mail_tracking_number,
+    mailNote: schedule.mail_note,
     sentAt: schedule.mailed_at || schedule.invoice_sent_at,
     mailPickup: Boolean(schedule.mail_pickup),
     status: schedule.invoice_sent ? (schedule.mail_pickup ? '客戶自取' : '已寄件完成') : (schedule.mail_pickup ? '客戶自取' : '待處理'),
@@ -409,6 +410,7 @@ function mapReportRow(report) {
     phone: schedule?.mail_phone || schedule?.customer_phone,
     address: schedule?.mail_address || schedule?.customer_address,
     trackingNumber: schedule?.mail_tracking_number,
+    mailNote: schedule?.mail_note,
     sentAt: report.mailed_at || report.invoice_sent_at,
     mailPickup: Boolean(schedule?.mail_pickup),
     status: report.invoice_sent
@@ -452,6 +454,7 @@ export function mapManualPostageRow(entry) {
     phone: entry.mail_phone,
     address: entry.mail_address,
     trackingNumber: entry.mail_tracking_number,
+    mailNote: entry.notes,
     sentAt: entry.mailed_at,
     status: entry.invoice_sent ? '已寄件完成' : '待處理',
     selectable: false,

@@ -248,6 +248,7 @@ class MailTrackingSupport
                 'invoice_tax_id',
                 'invoice_title',
                 'mail_tracking_number',
+                'mail_note',
             ] as $field) {
                 $sibling->{$field} = $schedule->{$field};
             }
@@ -430,6 +431,7 @@ class MailTrackingSupport
         $schedule->mail_phone = null;
         $schedule->mail_address = null;
         $schedule->mail_tracking_number = null;
+        $schedule->mail_note = null;
         $schedule->mail_merge_group_id = null;
         $schedule->invoice_sent = false;
         $schedule->invoice_sent_at = null;

@@ -230,6 +230,7 @@ function buildScheduleDraft(schedule) {
     invoice_tax_id: schedule?.invoice_tax_id || '',
     invoice_title: schedule?.invoice_title || '',
     mail_tracking_number: schedule?.mail_tracking_number || '',
+    mail_note: schedule?.mail_note || '',
     mail_pickup: Boolean(schedule?.mail_pickup),
     invoice_sent: Boolean(schedule?.invoice_sent),
     mailed_at: resolveMailedAt(schedule) || todayDateString(),
@@ -246,6 +247,7 @@ function buildReportDraft(report) {
     invoice_tax_id: schedule?.invoice_tax_id || '',
     invoice_title: schedule?.invoice_title || '',
     mail_tracking_number: schedule?.mail_tracking_number || '',
+    mail_note: schedule?.mail_note || '',
     mail_pickup: Boolean(schedule?.mail_pickup),
     invoice_sent: Boolean(report?.invoice_sent),
     mailed_at: resolveMailedAt(report) || todayDateString(),
@@ -449,6 +451,24 @@ function MailTrackingEditModal({ item, kind, open, onClose, onSave, saving, sent
             <span className="hint">填寫後儲存，方便後續追蹤寄件狀態。</span>
           </label>
 
+          <label className="field">
+            <span className="field-label">備註</span>
+            <textarea
+              className="field-control"
+              rows={3}
+              maxLength={255}
+              value={isManualPostage ? (draft.notes || '') : (draft.mail_note || '')}
+              onChange={(event) => setDraft((previous) => ({
+                ...previous,
+                ...(isManualPostage
+                  ? { notes: event.target.value }
+                  : { mail_note: event.target.value }),
+              }))}
+              placeholder="例如改品項、改日期"
+            />
+            <span className="hint">有改品項或改日期時可寫在這裡。</span>
+          </label>
+
           {!isManualPostage && (
             <label className="field field-checkbox">
               <input
@@ -542,6 +562,7 @@ function MailTrackingTable({
             <th>抬頭／統編</th>
             <th>處理狀況</th>
             {showTrackingNumber && <th>郵件號碼</th>}
+            <th>備註</th>
             {showSentAt && <th>寄出時間</th>}
             {onEdit && <th>操作</th>}
           </tr>
@@ -611,6 +632,7 @@ function MailTrackingTable({
               </td>
               <td>{row.status || '-'}</td>
               {showTrackingNumber && <td>{row.trackingNumber || '-'}</td>}
+              <td className="mail-tracking-note">{row.mailNote || '-'}</td>
               {showSentAt && <td>{formatSentAt(row.sentAt)}</td>}
               {onEdit && (
                 <td>
@@ -719,6 +741,7 @@ export default function MailTrackingPage() {
             invoice_tax_id: draft.invoice_tax_id,
             invoice_title: draft.invoice_title,
             mail_tracking_number: draft.mail_tracking_number,
+            notes: draft.notes,
             billing_amount: Number.isFinite(billingAmount) ? billingAmount : 0,
             needs_receipt: Boolean(draft.needs_receipt),
             needs_invoice: Boolean(draft.needs_invoice),

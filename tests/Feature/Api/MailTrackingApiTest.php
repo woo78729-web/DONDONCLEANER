@@ -156,6 +156,7 @@ class MailTrackingApiTest extends TestCase
             'invoice_tax_id' => '12345678',
             'invoice_title' => '測試有限公司',
             'mail_tracking_number' => 'RR123456789TW',
+            'mail_note' => '改品項，日期改 12/24',
             'invoice_sent' => true,
             'mailed_at' => now()->toDateString(),
         ])
@@ -164,6 +165,7 @@ class MailTrackingApiTest extends TestCase
             ->assertJsonPath('data.invoice_tax_id', '12345678')
             ->assertJsonPath('data.invoice_title', '測試有限公司')
             ->assertJsonPath('data.mail_tracking_number', 'RR123456789TW')
+            ->assertJsonPath('data.mail_note', '改品項，日期改 12/24')
             ->assertJsonPath('data.invoice_sent', true)
             ->assertJsonPath('data.mailed_at', now()->toDateString());
 
@@ -171,6 +173,7 @@ class MailTrackingApiTest extends TestCase
 
         $this->assertSame('測試店家', $schedule->mail_recipient);
         $this->assertSame('RR123456789TW', $schedule->mail_tracking_number);
+        $this->assertSame('改品項，日期改 12/24', $schedule->mail_note);
         $this->assertTrue($schedule->invoice_sent);
         $this->assertNotNull($schedule->invoice_sent_at);
         $this->assertSame(now()->toDateString(), $schedule->mailed_at?->format('Y-m-d'));
