@@ -520,4 +520,74 @@ class MailPostageMergeTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.totals.schedule_postage_count', 1);
     }
+
+    public function test_marking_pickup_completes_pending_mail_without_postage(): void
+    {
+        $admin = User::query()->create([
+            'account' => 'admin-pickup',
+            'password' => Hash::make('password123'),
+            'name' => '管理員',
+            'role' => 'admin',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+        $employee = User::query()->create([
+            'account' => 'emp-pickup',
+            'password' => Hash::make('password123'),
+            'name' => '師傅',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $schedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $employee->id,
+            'work_date' => now()->toDateString(),
+            'needs_mail' => true,
+            'needs_invoice' => true,
+            'mail_recipient' => '自取客戶',
+            'mail_phone' => '0912345678',
+            'mail_address' => '台北市信義區市府路1號',
+        ]));
+
+        EmployeeReportSupport::createFromSchedule($schedule, [
+            'completed_units' => 11,
+            'needs_invoice_and_mail' => true,
+            'collected_amount' => 11000,
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $month = now()->format('Y-m');
+        $pendingBefore = $this->getJson('/api/admin/mail-tracking?year_month='.$month)->assertOk();
+        $this->assertTrue(
+            collect($pendingBefore->json('data.pending.reports'))
+                ->contains(fn (array $row) => (int) ($row['daily_schedule']['id'] ?? 0) === $schedule->id)
+            || collect($pendingBefore->json('data.pending.schedules'))
+                ->contains(fn (array $row) => (int) $row['id'] === $schedule->id)
+        );
+
+        $this->patchJson('/api/admin/schedules/'.$schedule->id.'/mail-tracking', [
+            'mail_pickup' => true,
+            'invoice_sent' => true,
+            'mailed_at' => now()->toDateString(),
+        ])->assertOk();
+
+        $schedule->refresh();
+        $this->assertTrue((bool) $schedule->mail_pickup);
+        $this->assertTrue((bool) $schedule->invoice_sent);
+
+        $tracking = $this->getJson('/api/admin/mail-tracking?year_month='.$month)->assertOk();
+        $this->assertFalse(
+            collect($tracking->json('data.pending.reports'))
+                ->contains(fn (array $row) => (int) ($row['daily_schedule']['id'] ?? 0) === $schedule->id)
+        );
+        $this->assertFalse(
+            collect($tracking->json('data.pending.schedules'))
+                ->contains(fn (array $row) => (int) $row['id'] === $schedule->id)
+        );
+        $tracking->assertJsonPath('data.totals.schedule_postage_count', 0);
+    }
 }

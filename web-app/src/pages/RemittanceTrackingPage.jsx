@@ -32,6 +32,7 @@ export default function RemittanceTrackingPage() {
     split_expected_remittance_date: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [sendingLine, setSendingLine] = useState(false);
 
   async function loadTracking(nextYearMonth = yearMonth) {
     setLoading(true);
@@ -145,6 +146,21 @@ export default function RemittanceTrackingPage() {
     }
   }
 
+  async function handleSendLineReminders() {
+    setSendingLine(true);
+    setError('');
+    setMessage('');
+
+    try {
+      const result = await api.sendOfficeReminders();
+      setMessage(result.message || '已用 LINE 送出發票／匯款提醒');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSendingLine(false);
+    }
+  }
+
   async function handleRemind(remittanceId) {
     setError('');
     setMessage('');
@@ -193,7 +209,12 @@ export default function RemittanceTrackingPage() {
           <tbody>
             {items.map((item) => (
               <tr key={item.id} className={item.is_overdue ? 'row-warning' : ''}>
-                <td>{item.work_date}</td>
+                <td>
+                  {item.work_date}
+                  {item.carried_forward && (
+                    <div className="hint">上月未收，延續到本月</div>
+                  )}
+                </td>
                 <td>
                   {item.employee_name || '-'}
                   {item.is_project_total && item.project_code && (
@@ -279,7 +300,7 @@ export default function RemittanceTrackingPage() {
       <section className="card">
         <div className="card-header">
           <h2 className="card-title">月份查詢</h2>
-          <p className="hint">專案工單只產生一筆主匯款（總尾款），可於編輯內無限次拆帳分批入帳；營業額與宏逸 8% 仍依工單日期計入。</p>
+          <p className="hint">專案工單只產生一筆主匯款（總尾款），可於編輯內無限次拆帳分批入帳；營業額與宏逸 8% 仍依工單日期計入。未入帳會一直顯示到按下「已入帳」，跨月也會留著。</p>
         </div>
         <div className="filter-toolbar">
           <label className="field field-compact">
@@ -294,6 +315,9 @@ export default function RemittanceTrackingPage() {
           <div className="toolbar-actions">
             <button type="button" className="btn btn-primary btn-sm" onClick={() => loadTracking(yearMonth)} disabled={loading}>
               {loading ? '載入中...' : '重新整理'}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleSendLineReminders} disabled={sendingLine}>
+              {sendingLine ? '傳送中...' : 'LINE 提醒發票／匯款'}
             </button>
           </div>
         </div>
@@ -311,8 +335,8 @@ export default function RemittanceTrackingPage() {
 
           <section className="card table-card">
             <div className="card-header" style={{ padding: '16px 16px 0' }}>
-              <h2 className="card-title">當月待匯款區</h2>
-              <p className="hint">超過兩週未入帳會在登入時提醒；按「已催繳」可延後一週再提醒。</p>
+              <h2 className="card-title">待匯款區</h2>
+              <p className="hint">含本月與先前尚未入帳的單。超過兩週未入帳會在登入時提醒；按「已催繳」可延後一週再提醒。確認收款後按「已入帳」，才會從待匯款拿掉。</p>
             </div>
             {renderTable(data.pending || [], { showActions: true })}
           </section>

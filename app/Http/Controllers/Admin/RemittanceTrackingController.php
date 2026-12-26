@@ -20,17 +20,24 @@ class RemittanceTrackingController extends Controller
 
         $yearMonth = $validated['year_month'] ?? now()->format('Y-m');
         [$year, $month] = array_pad(explode('-', $yearMonth), 2, null);
+        $monthStart = Carbon::create((int) $year, (int) $month, 1)->startOfMonth()->toDateString();
 
         CompanyRemittanceSupport::syncForMonth((int) $year, (int) $month);
+        CompanyRemittanceSupport::syncOutstandingThrough((int) $year, (int) $month);
 
-        $pending = CompanyRemittanceSupport::monthQuery((int) $year, (int) $month)
+        $pending = CompanyRemittanceSupport::pendingQueryForMonth((int) $year, (int) $month)
             ->with(['report.dailySchedule.user:id,name,account', 'report.dailySchedule.cleaningProject'])
-            ->whereIn('status', [CompanyRemittance::STATUS_PENDING, CompanyRemittance::STATUS_REMINDED])
             ->orderBy('expected_remittance_date')
             ->orderBy('created_at')
             ->orderBy('id')
             ->get()
-            ->map(fn (CompanyRemittance $item) => CompanyRemittanceSupport::payload($item))
+            ->map(function (CompanyRemittance $item) use ($monthStart) {
+                $payload = CompanyRemittanceSupport::payload($item);
+                $anchor = $payload['expected_remittance_date'] ?: $payload['work_date'];
+                $payload['carried_forward'] = is_string($anchor) && $anchor !== '' && $anchor < $monthStart;
+
+                return $payload;
+            })
             ->values();
 
         $confirmed = CompanyRemittanceSupport::monthQuery((int) $year, (int) $month)

@@ -460,6 +460,14 @@ class AcCleaningApi {
     return this.request('GET', '/admin/remittance-tracking', { params: { year_month: yearMonth } });
   }
 
+  previewOfficeReminders() {
+    return this.request('GET', '/admin/office-reminders');
+  }
+
+  sendOfficeReminders(payload = {}) {
+    return this.request('POST', '/admin/office-reminders/send', { body: payload });
+  }
+
   getRemittanceAlerts() {
     return this.request('GET', '/admin/remittance-tracking/alerts');
   }

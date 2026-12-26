@@ -106,6 +106,22 @@ export function ProjectFormModal({
     });
   }
 
+  function toggleMailPickup(checked) {
+    if (checked && !form.needs_mail) {
+      const contact = resolveMailContactFields(form);
+      handleChange({
+        needs_mail: true,
+        mail_pickup: true,
+        mail_same_as_customer: true,
+        mail_phone: contact.phone,
+        mail_address: contact.address,
+      });
+      return;
+    }
+
+    handleChange({ mail_pickup: checked });
+  }
+
   function toggleMailSameAsCustomer(checked) {
     if (checked) {
       const contact = resolveMailContactFields(form);
@@ -316,6 +332,15 @@ export function ProjectFormModal({
                 onChange={(event) => toggleNeedsMail(event.target.checked)}
               />
               <span>郵寄</span>
+            </label>
+
+            <label className="field field-checkbox">
+              <input
+                type="checkbox"
+                checked={Boolean(form.mail_pickup)}
+                onChange={(event) => toggleMailPickup(event.target.checked)}
+              />
+              <span>自取</span>
             </label>
 
             <label className="field field-checkbox">

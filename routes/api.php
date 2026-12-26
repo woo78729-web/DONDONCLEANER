@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\CleaningProjectController as AdminCleaningProject
 use App\Http\Controllers\Admin\DailyAnnouncementController as AdminDailyAnnouncementController;
 use App\Http\Controllers\Admin\LegacyLedgerController as AdminLegacyLedgerController;
 use App\Http\Controllers\Admin\MonthDataRepairController as AdminMonthDataRepairController;
+use App\Http\Controllers\Admin\OfficeReminderController;
 use App\Http\Controllers\Admin\CustomerLookupController;
 use App\Http\Controllers\Admin\CustomerWashReminderController;
 use App\Http\Controllers\Admin\MaintenanceRecordController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\SchedulePlanningController as AdminSchedulePlanningController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\Cron\SendOfficeRemindersController;
 use App\Http\Controllers\Cron\SendTomorrowSchedulesController;
 use App\Http\Controllers\LineWebhookController;
 use App\Http\Controllers\Employee\MaintenanceReportController as EmployeeMaintenanceReportController;
@@ -30,6 +32,7 @@ Route::post('/line/webhook', LineWebhookController::class);
 
 // 外部 Cron（Zeabur／cron-job.org 等）觸發明日班表推播；需 CRON_SECRET
 Route::match(['get', 'post'], '/cron/send-tomorrow-schedules', SendTomorrowSchedulesController::class);
+Route::match(['get', 'post'], '/cron/send-office-reminders', SendOfficeRemindersController::class);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
@@ -91,6 +94,8 @@ Route::middleware(['auth:sanctum', 'role:admin|customer_service|finance'])->pref
     Route::patch('/remittance-tracking/{remittance}/confirm', [RemittanceTrackingController::class, 'confirm']);
     Route::post('/remittance-tracking/{remittance}/split', [RemittanceTrackingController::class, 'split']);
     Route::patch('/remittance-tracking/{remittance}', [RemittanceTrackingController::class, 'update']);
+    Route::get('/office-reminders', [OfficeReminderController::class, 'preview']);
+    Route::post('/office-reminders/send', [OfficeReminderController::class, 'send']);
 });
 
 Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(function () {

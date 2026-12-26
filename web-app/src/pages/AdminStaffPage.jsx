@@ -19,6 +19,7 @@ const defaultForm = {
   bank_account: '',
   clothing_size: '',
   google_email: '',
+  receives_office_reminders: false,
 };
 
 function LineBindStatus({ bound, lineUserId }) {
@@ -151,6 +152,7 @@ export default function AdminStaffPage() {
         bank_account: form.bank_account.trim() || null,
         clothing_size: form.clothing_size || null,
         google_email: form.google_email.trim() || null,
+        receives_office_reminders: Boolean(form.receives_office_reminders),
       });
       setForm(defaultForm);
       setMessage('人員建立成功');
@@ -187,6 +189,21 @@ export default function AdminStaffPage() {
       setError(err.message);
     } finally {
       setSavingId(null);
+    }
+  }
+
+  async function toggleOfficeReminders(staff, checked) {
+    setError('');
+    setMessage('');
+
+    try {
+      await api.updateStaff(staff.id, { receives_office_reminders: checked });
+      setMessage(checked
+        ? `${staff.name} 已開啟匯款及寄信提醒`
+        : `${staff.name} 已關閉匯款及寄信提醒`);
+      await loadStaff();
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -388,6 +405,19 @@ export default function AdminStaffPage() {
             />
           </div>
 
+          <label className="staff-field staff-field--reminder">
+            <span className="staff-field__label">匯款及寄信提醒</span>
+            <span className={`staff-reminder-toggle${staff.receives_office_reminders ? ' is-on' : ''}`}>
+              <input
+                type="checkbox"
+                checked={Boolean(staff.receives_office_reminders)}
+                onChange={(event) => toggleOfficeReminders(staff, event.target.checked)}
+                aria-label={`${staff.account} 匯款及寄信提醒`}
+              />
+              <span>{staff.receives_office_reminders ? '接收' : '不接收'}</span>
+            </span>
+          </label>
+
           <label className="staff-field">
             <span className="staff-field__label">Google</span>
             <input
@@ -473,7 +503,7 @@ export default function AdminStaffPage() {
       <section className="card">
         <div className="card-header">
           <h2 className="card-title">新增人員</h2>
-          <p className="hint">請自行輸入帳號與初始密碼；建立後員工可自行變更密碼。</p>
+          <p className="hint">請自行輸入帳號與初始密碼；建立後員工可自行變更密碼。匯款及寄信提醒只會傳給有勾選的帳號，不會每個管理員都收到。</p>
         </div>
         <form className="form-grid cols-2" onSubmit={handleCreate}>
           <label className="field">
@@ -535,6 +565,14 @@ export default function AdminStaffPage() {
               placeholder="name@gmail.com（供 Google 登入綁定）"
               autoComplete="off"
             />
+          </label>
+          <label className="field field-checkbox">
+            <input
+              type="checkbox"
+              checked={Boolean(form.receives_office_reminders)}
+              onChange={(e) => setForm({ ...form, receives_office_reminders: e.target.checked })}
+            />
+            <span>匯款及寄信提醒（勾選且綁定 LINE 後才會收到）</span>
           </label>
           <div className="toolbar-actions" style={{ gridColumn: '1 / -1' }}>
             <p className="hint">此角色權限：{formatPermissionList(form.role)}</p>

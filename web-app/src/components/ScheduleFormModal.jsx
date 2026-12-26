@@ -224,6 +224,26 @@ export function ScheduleFormModal({
     }));
   }
 
+  function toggleMailPickup(checked) {
+    if (checked && !form.needs_mail) {
+      const contact = resolveMailContactFields(form);
+      onChange(patchScheduleForm(form, {
+        needs_mail: true,
+        mail_pickup: true,
+        merge_schedule_ids: [],
+        mail_same_as_customer: true,
+        mail_phone: contact.phone,
+        mail_address: contact.address,
+      }));
+      return;
+    }
+
+    handleChange({
+      mail_pickup: checked,
+      merge_schedule_ids: checked ? [] : form.merge_schedule_ids,
+    });
+  }
+
   function toggleMailSameAsCustomer(checked) {
     if (checked) {
       const contact = resolveMailContactFields(form);
@@ -795,6 +815,15 @@ export function ScheduleFormModal({
                 onChange={(e) => toggleNeedsMail(e.target.checked)}
               />
               <span>郵寄</span>
+            </label>
+
+            <label className="field field-checkbox">
+              <input
+                type="checkbox"
+                checked={Boolean(form.mail_pickup)}
+                onChange={(e) => toggleMailPickup(e.target.checked)}
+              />
+              <span>自取</span>
             </label>
 
             <label className="field field-checkbox">

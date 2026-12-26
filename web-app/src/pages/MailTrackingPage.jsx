@@ -531,6 +531,8 @@ function MailTrackingTable({
   showTrackingNumber = false,
   onEdit,
   onDelete,
+  onPickup,
+  pickupSaving = false,
   editButtonLabel = '填寫／處理',
   selectable = false,
   selectedKeys = [],
@@ -605,7 +607,10 @@ function MailTrackingTable({
                   <div className="hint">至 {formatDateOnly(row.dateEnd)}</div>
                 )}
                 {row.plannedDate && (
-                  <div className="hint">預開 {formatDateOnly(row.plannedDate)}</div>
+                  <div className="hint">
+                    預開 {formatDateOnly(row.plannedDate)}
+                    {formatDateOnly(row.plannedDate) <= todayDateString() ? '（到期要開）' : ''}
+                  </div>
                 )}
                 {row.cleaningProjectId && (
                   <div className="hint">專案合併</div>
@@ -644,6 +649,16 @@ function MailTrackingTable({
                     >
                       {editButtonLabel}
                     </button>
+                    {onPickup && row.kind !== 'manual_postage' && row.members?.[0]?.kind !== 'manual_postage' && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => onPickup(row)}
+                        disabled={pickupSaving}
+                      >
+                        自取
+                      </button>
+                    )}
                     {onUnmerge && row.mailMergeGroupId && (
                       <button
                         type="button"
@@ -670,7 +685,9 @@ export default function MailTrackingPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sendingLine, setSendingLine] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pickupSaving, setPickupSaving] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
   const [historyQuery, setHistoryQuery] = useState({ tax_id: '', title: '', phone: '' });
   const [historyRows, setHistoryRows] = useState([]);
@@ -697,6 +714,21 @@ export default function MailTrackingPage() {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleSendLineReminders() {
+    setSendingLine(true);
+    setError('');
+    setMessage('');
+
+    try {
+      const result = await api.sendOfficeReminders();
+      setMessage(result.message || '已用 LINE 送出發票／匯款提醒');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSendingLine(false);
     }
   }
 
@@ -775,6 +807,48 @@ export default function MailTrackingPage() {
       setError(err.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handlePickup(row) {
+    if (row.kind === 'manual_postage' || row.members?.[0]?.kind === 'manual_postage') {
+      return;
+    }
+
+    const members = row.members || [{ kind: row.kind, source: row.source }];
+    const payload = {
+      mail_pickup: true,
+      invoice_sent: true,
+      mailed_at: todayDateString(),
+    };
+
+    setPickupSaving(true);
+    setError('');
+    setMessage('');
+
+    try {
+      for (const member of members) {
+        if (member.kind === 'schedule') {
+          await api.updateScheduleMailTracking(member.source.id, payload);
+        } else if (member.kind !== 'manual_postage') {
+          await api.updateReportMailTracking(member.source.id, payload);
+        }
+      }
+
+      const mergedCount = members.length;
+      setMessage(mergedCount > 1
+        ? `已標記 ${mergedCount} 筆客戶自取，不用郵資`
+        : '已標記客戶自取，不用郵資');
+      setSelectedRowKeys((previous) => previous.filter((key) => key !== row.key));
+      await loadTracking(yearMonth);
+
+      if (historySearched) {
+        await refreshHistorySearch();
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPickupSaving(false);
     }
   }
 
@@ -1082,7 +1156,7 @@ export default function MailTrackingPage() {
         <div className="card-header">
           <div>
             <h2 className="card-title">發票／收據寄信追蹤</h2>
-            <p className="hint">郵寄、發票、收據項目會出現在此。同地址或同電話、不同天的單可勾選後按「合併」，只計一次 28 元。客戶自取不用郵資。</p>
+            <p className="hint">郵寄、發票、收據項目會出現在此。同地址或同電話、不同天的單可勾選後按「合併」，只計一次 28 元。客戶自取請按「自取」，會直接完成且不計郵資。預開發票會用 LINE 提醒有勾選的帳號。</p>
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadTracking(yearMonth)} disabled={loading}>
             重新整理
@@ -1101,6 +1175,9 @@ export default function MailTrackingPage() {
           <div className="toolbar-actions">
             <button type="button" className="btn btn-primary btn-sm" onClick={() => loadTracking(yearMonth)} disabled={loading}>
               {loading ? '載入中…' : '查詢月份'}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={handleSendLineReminders} disabled={sendingLine}>
+              {sendingLine ? '傳送中…' : 'LINE 提醒發票／匯款'}
             </button>
           </div>
         </div>
@@ -1172,7 +1249,7 @@ export default function MailTrackingPage() {
             <div className="card-header">
               <div>
                 <h3 className="section-label mail-tracking-section-title">待寄清單</h3>
-                <p className="hint">勾選多筆同地址或同電話後，可合併成一次寄出。客戶自取請在該筆裡打勾，不用郵資。</p>
+                <p className="hint">勾選多筆同地址或同電話後，可合併成一次寄出。客戶自取請按該筆的「自取」，會直接完成且不計郵資。</p>
               </div>
               <button
                 type="button"
@@ -1192,6 +1269,8 @@ export default function MailTrackingPage() {
               onToggleRow={togglePendingRowSelection}
               onEdit={(row) => openEdit(row, false)}
               onDelete={handleDeleteRow}
+              onPickup={handlePickup}
+              pickupSaving={pickupSaving}
               onUnmerge={handleUnmergeMail}
             />
           </section>

@@ -824,6 +824,62 @@ class CompanyRemittanceSupport
             });
     }
 
+    /**
+     * 未入帳匯款會從原月份一路顯示到之後的月份，直到按下已入帳。
+     *
+     * @return Builder<CompanyRemittance>
+     */
+    public static function pendingQueryForMonth(int $year, int $month): Builder
+    {
+        $end = Carbon::create($year, $month, 1)->endOfMonth()->toDateString();
+
+        return CompanyRemittance::query()
+            ->whereIn('status', [CompanyRemittance::STATUS_PENDING, CompanyRemittance::STATUS_REMINDED])
+            ->where(function (Builder $query) use ($end) {
+                $query->where(function (Builder $dated) use ($end) {
+                    $dated->whereNotNull('expected_remittance_date')
+                        ->whereDate('expected_remittance_date', '<=', $end);
+                })->orWhere(function (Builder $fallback) use ($end) {
+                    $fallback->whereNull('expected_remittance_date')
+                        ->whereHas('report.dailySchedule', function ($schedule) use ($end) {
+                            $schedule->whereDate('work_date', '<=', $end);
+                        });
+                });
+            });
+    }
+
+    public static function syncOutstandingThrough(int $year, int $month): void
+    {
+        $end = Carbon::create($year, $month, 1)->endOfMonth()->toDateString();
+
+        $reports = DailyReport::query()
+            ->with(['dailySchedule.cleaningProject'])
+            ->where('paid_to_company', true)
+            ->whereHas('dailySchedule', function ($query) use ($end) {
+                $query->whereDate('work_date', '<=', $end);
+            })
+            ->get();
+
+        $projectIds = collect();
+
+        foreach ($reports as $report) {
+            $projectId = $report->dailySchedule?->cleaning_project_id;
+
+            if ($projectId) {
+                $projectIds->push($projectId);
+
+                continue;
+            }
+
+            self::syncStandaloneReport($report);
+        }
+
+        CleaningProject::query()
+            ->whereIn('id', $projectIds->unique()->values())
+            ->get()
+            ->each(fn (CleaningProject $project) => self::syncForProject($project));
+    }
+
     private static function syncStandaloneReport(DailyReport $report): void
     {
         $report->loadMissing('dailySchedule.cleaningProject');
