@@ -265,6 +265,18 @@ class AcCleaningApi {
     });
   }
 
+  previewMonthDataRepair(yearMonth) {
+    return this.request('GET', '/admin/data-repair', {
+      params: yearMonth ? { year_month: yearMonth } : undefined,
+    });
+  }
+
+  runMonthDataRepair(yearMonth) {
+    return this.request('POST', '/admin/data-repair', {
+      body: yearMonth ? { year_month: yearMonth } : {},
+    });
+  }
+
   getSettlementLedger(yearMonth, userId) {
     return this.request('GET', '/admin/accounting/settlement-ledger', {
       params: {

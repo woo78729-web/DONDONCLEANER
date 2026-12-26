@@ -101,6 +101,15 @@ export function getNavItems(user) {
   });
 
   pushItem(items, user, {
+    permission: 'data.repair',
+    to: '/admin/data-repair',
+    label: '本月資料重跑',
+    shortLabel: '重跑',
+    tabOrder: 5.15,
+    group: 'finance',
+  });
+
+  pushItem(items, user, {
     permission: 'mail.tracking',
     to: '/admin/mail-tracking',
     label: '寄件追蹤',

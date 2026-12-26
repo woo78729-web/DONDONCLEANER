@@ -7,6 +7,7 @@ import LoginPage from './pages/LoginPage';
 import GoogleAuthCallbackPage from './pages/GoogleAuthCallbackPage';
 import AdminReportsPage from './pages/AdminReportsPage';
 import AdminAccountingPage from './pages/AdminAccountingPage';
+import AdminMonthDataRepairPage from './pages/AdminMonthDataRepairPage';
 import AdminPerformancePage from './pages/AdminPerformancePage';
 import AdminStaffPage from './pages/AdminStaffPage';
 import AdminSchedulesPage from './pages/AdminSchedulesPage';
@@ -50,6 +51,10 @@ export default function App() {
           <Route element={<ProtectedRoute permission="accounting.manage" />}>
             <Route path="/admin/accounting" element={<AdminAccountingPage />} />
             <Route path="/admin/performance" element={<AdminPerformancePage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute permission="data.repair" />}>
+            <Route path="/admin/data-repair" element={<AdminMonthDataRepairPage />} />
           </Route>
 
           <Route element={<ProtectedRoute permission="staff.manage" />}>

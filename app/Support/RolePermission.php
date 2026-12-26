@@ -17,6 +17,7 @@ class RolePermission
         'mail.tracking' => ['admin', 'customer_service'],
         'remittance.track' => ['admin', 'customer_service', 'finance'],
         'accounting.manage' => ['admin'],
+        'data.repair' => ['admin'],
         'reports.view' => ['admin', 'finance', 'customer_service'],
         'reports.export' => ['admin', 'finance'],
         'employee.schedules' => ['employee'],

@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AccountingController as AdminAccountingController
 use App\Http\Controllers\Admin\CleaningProjectController as AdminCleaningProjectController;
 use App\Http\Controllers\Admin\DailyAnnouncementController as AdminDailyAnnouncementController;
 use App\Http\Controllers\Admin\LegacyLedgerController as AdminLegacyLedgerController;
+use App\Http\Controllers\Admin\MonthDataRepairController as AdminMonthDataRepairController;
 use App\Http\Controllers\Admin\CustomerLookupController;
 use App\Http\Controllers\Admin\CustomerWashReminderController;
 use App\Http\Controllers\Admin\MaintenanceRecordController;
@@ -97,6 +98,8 @@ Route::middleware(['auth:sanctum', 'role:admin'])->prefix('admin')->group(functi
     Route::patch('/users/{user}', [AdminUserController::class, 'update']);
     Route::delete('/users/{user}', [AdminUserController::class, 'destroy']);
     Route::post('/users/{user}/avatar', [AdminUserController::class, 'uploadAvatar']);
+    Route::get('/data-repair', [AdminMonthDataRepairController::class, 'preview']);
+    Route::post('/data-repair', [AdminMonthDataRepairController::class, 'run']);
     Route::get('/accounting', [AdminAccountingController::class, 'show']);
     Route::get('/accounting/settlement-ledger', [AdminAccountingController::class, 'settlementLedger']);
     Route::get('/accounting/unit-performance', [AdminAccountingController::class, 'unitPerformance']);
