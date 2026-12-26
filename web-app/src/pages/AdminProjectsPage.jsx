@@ -515,7 +515,7 @@ export default function AdminProjectsPage() {
 
               <h3 className="card-subtitle">師傅分台（整張工單）</h3>
               <p className="hint">
-                依整筆專案分派給各師傅，每人一筆結算回報；個人應收/應退會計入該師傅月結。
+                依整筆專案分派給各師傅，每人一筆結算回報；儲存後總台數會改成各師傅台數加總。個人應收/應退會計入該師傅月結。
                 {selectedProject.expects_company_remittance && ' 客戶匯款、郵資、發票稅金仍以專案總額處理。'}
               </p>
               {canManageProject && (

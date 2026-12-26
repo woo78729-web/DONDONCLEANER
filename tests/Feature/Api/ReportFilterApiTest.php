@@ -136,6 +136,14 @@ class ReportFilterApiTest extends TestCase
         $this->assertSame('PRJ-24', $projectRow['project_code']);
         $this->assertSame(2, $projectRow['member_report_count']);
         $this->assertSame(2, $standalone['completed_units']);
+        $this->assertEqualsCanonicalizing(
+            [10, 14],
+            collect($projectRow['member_reports'])->pluck('completed_units')->map(fn ($units) => (int) $units)->all(),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['員工A', '員工B'],
+            collect($projectRow['member_reports'])->pluck('daily_schedule.user.name')->all(),
+        );
     }
 
     private function createReport(User $employee, string $workDate, int $units, int $amount): void

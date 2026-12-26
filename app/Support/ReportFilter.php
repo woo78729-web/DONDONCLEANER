@@ -174,6 +174,17 @@ class ReportFilter
         }
 
         $skipReasons = $sorted->pluck('skip_reason')->filter()->unique()->values();
+        $memberReports = $payloads->map(function (array $payload) {
+            $schedule = $payload['daily_schedule'] ?? null;
+            if (is_object($schedule) && method_exists($schedule, 'toArray')) {
+                $schedule = $schedule->toArray();
+            }
+
+            return [
+                ...$payload,
+                'daily_schedule' => is_array($schedule) ? $schedule : [],
+            ];
+        })->values()->all();
 
         return [
             ...$base,
@@ -181,6 +192,7 @@ class ReportFilter
             'project_code' => $project?->project_code,
             'member_report_count' => $sorted->count(),
             'member_report_ids' => $sorted->pluck('id')->values()->all(),
+            'member_reports' => $memberReports,
             'planned_units' => $plannedUnits,
             'completed_units' => $completedUnits,
             'skipped_units' => max(0, $plannedUnits - $completedUnits),

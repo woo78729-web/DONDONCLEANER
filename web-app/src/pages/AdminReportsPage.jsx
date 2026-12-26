@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Layout } from '../components/Layout';
 import { PageAlert } from '../components/PageAlert';
 import { Pagination } from '../components/Pagination';
@@ -18,6 +18,8 @@ export default function AdminReportsPage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [editingReport, setEditingReport] = useState(null);
+  const [projectFix, setProjectFix] = useState(null);
+  const [savingProjectFix, setSavingProjectFix] = useState(false);
 
   const canEdit = user?.role === 'admin';
 
@@ -43,9 +45,65 @@ export default function AdminReportsPage() {
 
   async function handleSaveReport(reportId, payload) {
     await api.updateAdminReport(reportId, payload);
-    setMessage('回報已更新');
+    setMessage(editingReport?.daily_schedule?.schedule_kind === 'assignment'
+      ? '回報已更新，整筆專案的分台、總台數與結算已同步'
+      : '回報已更新');
     setEditingReport(null);
     await loadReports(filters.page || 1);
+  }
+
+  function openProjectFix(report) {
+    const seen = new Set();
+    const members = [];
+
+    for (const member of report.member_reports || []) {
+      const userId = member.daily_schedule?.user_id || member.daily_schedule?.user?.id;
+
+      if (!userId || seen.has(userId)) {
+        continue;
+      }
+
+      seen.add(userId);
+      members.push({
+        user_id: userId,
+        name: member.daily_schedule?.user?.name || '師傅',
+        assigned_units: String(member.daily_schedule?.ac_units ?? member.completed_units ?? ''),
+      });
+    }
+
+    setProjectFix({
+      projectId: report.daily_schedule?.cleaning_project_id || report.daily_schedule?.cleaning_project?.id,
+      projectCode: report.project_code || '',
+      address: report.daily_schedule?.customer_address || '',
+      members,
+    });
+  }
+
+  async function handleSaveProjectFix(event) {
+    event.preventDefault();
+
+    if (!projectFix?.projectId || !projectFix.members.length) {
+      return;
+    }
+
+    setSavingProjectFix(true);
+    setError('');
+
+    try {
+      await api.updateProjectAssignments(projectFix.projectId, {
+        assignments: projectFix.members.map((member) => ({
+          user_id: Number(member.user_id),
+          assigned_units: Number(member.assigned_units),
+        })),
+      });
+      setProjectFix(null);
+      setMessage('整筆專案已修正，各師傅回報、總台數與結算已同步');
+      await loadReports(filters.page || 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingProjectFix(false);
+    }
   }
 
   return (
@@ -114,9 +172,11 @@ export default function AdminReportsPage() {
                     const isProjectTotal = Boolean(report.is_project_total);
                     const workDate = report.daily_schedule?.work_date?.slice?.(0, 10)
                       ?? report.daily_schedule?.work_date;
+                    const memberReports = Array.isArray(report.member_reports) ? report.member_reports : [];
 
                     return (
-                    <tr key={report.id} className={hasUnitChange ? 'row-report-changed' : ''}>
+                    <Fragment key={report.id}>
+                    <tr className={hasUnitChange ? 'row-report-changed' : ''}>
                       <td>
                         {workDate}
                         {isProjectTotal && (
@@ -189,12 +249,58 @@ export default function AdminReportsPage() {
                       </td>
                       {canEdit && (
                         <td>
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReport(report)}>
-                            調整
-                          </button>
+                          {isProjectTotal ? (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openProjectFix(report)}>
+                              修正整筆
+                            </button>
+                          ) : (
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReport(report)}>
+                              調整
+                            </button>
+                          )}
                         </td>
                       )}
                     </tr>
+                    {isProjectTotal && memberReports.map((memberReport) => {
+                      const memberPlanned = memberReport.planned_units ?? memberReport.daily_schedule?.ac_units;
+                      const memberDate = memberReport.daily_schedule?.work_date?.slice?.(0, 10)
+                        ?? memberReport.daily_schedule?.work_date;
+
+                      return (
+                        <tr key={`member-${memberReport.id}`}>
+                          <td>
+                            {memberDate}
+                            <div className="hint">師傅分台</div>
+                          </td>
+                          <td>{memberReport.daily_schedule?.user?.name}</td>
+                          <td>{memberReport.daily_schedule?.customer_address}</td>
+                          <td className="num">{memberPlanned}</td>
+                          <td className="num">{memberReport.completed_units}</td>
+                          <td className="num">{formatMoney(memberReport.total_amount ?? memberReport.collected_amount)}</td>
+                          <td className="num">
+                            {memberReport.paid_to_company
+                              ? '0'
+                              : formatMoney(memberReport.employee_received ?? memberReport.collected_amount)}
+                          </td>
+                          <td className="num">
+                            {memberReport.paid_to_company
+                              ? formatMoney(memberReport.company_inbound_amount ?? 0)
+                              : '-'}
+                          </td>
+                          <td>
+                            <span className="hint">個人結算回報</span>
+                          </td>
+                          {canEdit && (
+                            <td>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditingReport(memberReport)}>
+                                調整
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                    </Fragment>
                     );
                   })}
                 </tbody>
@@ -212,6 +318,53 @@ export default function AdminReportsPage() {
         onClose={() => setEditingReport(null)}
         onSave={handleSaveReport}
       />
+
+      {projectFix && (
+        <div className="modal-overlay" role="presentation" onClick={() => setProjectFix(null)}>
+          <div className="modal-panel" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-header">
+              <h2 className="modal-title">修正整筆專案</h2>
+              <button type="button" className="modal-close" onClick={() => setProjectFix(null)} aria-label="關閉">×</button>
+            </div>
+            <p className="hint">
+              {projectFix.address}
+              {projectFix.projectCode ? ` · ${projectFix.projectCode}` : ''}
+            </p>
+            <p className="hint">儲存後會同步各師傅回報、專案總台數與結算。總台數等於各師傅台數加總。</p>
+            <form className="form-grid" onSubmit={handleSaveProjectFix}>
+              {projectFix.members.map((member) => (
+                <label key={member.user_id} className="field">
+                  <span className="field-label">{member.name} 台數</span>
+                  <input
+                    className="field-control"
+                    type="number"
+                    min="0"
+                    max="9999"
+                    value={member.assigned_units}
+                    onChange={(event) => setProjectFix({
+                      ...projectFix,
+                      members: projectFix.members.map((item) => (
+                        item.user_id === member.user_id
+                          ? { ...item, assigned_units: event.target.value }
+                          : item
+                      )),
+                    })}
+                    required
+                  />
+                </label>
+              ))}
+              <p className="hint">
+                合計 {projectFix.members.reduce((total, member) => total + Number(member.assigned_units || 0), 0)} 台
+              </p>
+              <div className="form-actions">
+                <button type="submit" className="btn btn-primary" disabled={savingProjectFix}>
+                  {savingProjectFix ? '儲存中…' : '同步修正整筆專案'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </Layout>
   );
 }

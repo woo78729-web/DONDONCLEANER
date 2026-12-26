@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\CleaningProject;
+use App\Models\DailyReport;
 use App\Models\DailySchedule;
 use App\Models\User;
 use Carbon\Carbon;
@@ -518,6 +519,8 @@ class CleaningProjectSupport
 
     public static function recalculateProjectTotals(CleaningProject $project): void
     {
+        $project->refresh();
+
         $totals = DailySchedule::query()
             ->where('cleaning_project_id', $project->id)
             ->where('schedule_kind', '!=', CleaningProject::SCHEDULE_KIND_CALENDAR_BLOCK)
@@ -528,6 +531,38 @@ class CleaningProjectSupport
         $project->ac_units = (int) ($totals->units ?? 0);
         $project->cleaning_price = (int) ($totals->price ?? 0);
         $project->save();
+    }
+
+    private static function reloadSettlementRelations(CleaningProject $project): void
+    {
+        $project->unsetRelation('employees');
+        $project->unsetRelation('schedules');
+        $project->load(['employees', 'schedules.dailyReport']);
+    }
+
+    private static function settlementScheduleForEmployee(
+        CleaningProject $project,
+        int $userId,
+        ?int $preferredId = null,
+    ): ?DailySchedule {
+        $query = DailySchedule::query()
+            ->with('dailyReport')
+            ->where('cleaning_project_id', $project->id)
+            ->where('user_id', $userId)
+            ->whereIn('schedule_kind', [
+                CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+                CleaningProject::SCHEDULE_KIND_REGULAR,
+            ]);
+
+        if ($preferredId) {
+            $preferred = (clone $query)->whereKey($preferredId)->first();
+
+            if ($preferred) {
+                return $preferred;
+            }
+        }
+
+        return $query->orderBy('id')->first();
     }
 
     /**
@@ -742,7 +777,8 @@ class CleaningProjectSupport
                 ],
             ])->all());
 
-            self::syncAssignmentSchedules($project, $lines, $needsInvoice);
+            self::reloadSettlementRelations($project);
+            self::syncAssignmentSchedules($project, $projectLines, $needsInvoice);
             self::recalculateProjectTotals($project);
             self::syncProjectCalendarWindows($project->fresh(['employees', 'schedules']));
 
@@ -760,6 +796,10 @@ class CleaningProjectSupport
             $lines = SchedulePricing::normalizeLines($project->pricing_lines ?? []);
             $memberIds = $project->employees()->pluck('users.id')->map(fn ($id) => (int) $id)->all();
             $updates = [];
+
+            foreach ($project->employees()->get() as $employee) {
+                $updates[(int) $employee->id] = (int) ($employee->pivot?->assigned_units ?? 0);
+            }
 
             foreach ($assignments as $assignment) {
                 $userId = (int) ($assignment['user_id'] ?? 0);
@@ -800,12 +840,68 @@ class CleaningProjectSupport
                 ],
             ])->all());
 
-            self::syncAssignmentSchedules($project, $lines, $needsInvoice);
+            $projectLines = self::linesForUnits($lines, $assignedTotal);
+            self::reloadSettlementRelations($project);
+            self::syncAssignmentSchedules($project, $projectLines, $needsInvoice);
             self::recalculateProjectTotals($project);
             self::syncProjectCalendarWindows($project->fresh(['employees', 'schedules']));
 
+            $project = $project->fresh(['employees', 'schedules.user', 'schedules.dailyReport']);
+
+            if ($project->expects_company_remittance) {
+                CompanyRemittanceSupport::syncForProject($project);
+            }
+
             return $project->fresh(['employees', 'schedules.user', 'schedules.dailyReport']);
         });
+    }
+
+    public static function syncProjectAfterReportChange(DailyReport $report): void
+    {
+        $report->loadMissing('dailySchedule.cleaningProject.employees');
+        $schedule = $report->dailySchedule;
+        $project = $schedule?->cleaningProject;
+
+        if (! $schedule || ! $project) {
+            return;
+        }
+
+        if (in_array($schedule->schedule_kind, [
+            CleaningProject::SCHEDULE_KIND_SUPPLEMENT,
+            CleaningProject::SCHEDULE_KIND_REGULAR,
+        ], true)) {
+            self::recalculateProjectTotals($project);
+
+            if ($project->expects_company_remittance) {
+                CompanyRemittanceSupport::syncForProject($project->fresh());
+            }
+
+            return;
+        }
+
+        if ($schedule->schedule_kind !== CleaningProject::SCHEDULE_KIND_ASSIGNMENT) {
+            return;
+        }
+
+        $editedUnits = max(0, (int) $report->completed_units);
+        $assignments = $project->employees->map(function ($employee) use ($schedule, $editedUnits) {
+            $units = (int) ($employee->pivot?->assigned_units ?? 0);
+
+            if ((int) $employee->id === (int) $schedule->user_id) {
+                $units = $editedUnits;
+            }
+
+            return [
+                'user_id' => (int) $employee->id,
+                'assigned_units' => $units,
+            ];
+        })->values()->all();
+
+        if (array_sum(array_column($assignments, 'assigned_units')) < 1) {
+            return;
+        }
+
+        self::updateEmployeeAssignments($project, $assignments);
     }
 
     /**
@@ -813,26 +909,34 @@ class CleaningProjectSupport
      */
     private static function syncAssignmentSchedules(CleaningProject $project, array $lines, bool $needsInvoice): void
     {
-        $project->loadMissing(['employees', 'schedules.dailyReport']);
+        self::reloadSettlementRelations($project);
         $assignments = self::employeeAssignments($project);
 
         foreach ($assignments as $assignment) {
             $units = (int) $assignment['assigned_units'];
-            $schedule = $project->schedules->first(fn (DailySchedule $row) => (int) $row->id === (int) ($assignment['settlement_schedule_id'] ?? 0))
-                ?? $project->schedules->first(fn (DailySchedule $row) => (int) $row->user_id === (int) $assignment['user_id']
-                    && in_array($row->schedule_kind, [
-                        CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
-                        CleaningProject::SCHEDULE_KIND_REGULAR,
-                    ], true));
+            $schedule = self::settlementScheduleForEmployee(
+                $project,
+                (int) $assignment['user_id'],
+                isset($assignment['settlement_schedule_id']) ? (int) $assignment['settlement_schedule_id'] : null,
+            );
 
             if ($units < 1) {
-                if ($schedule) {
-                    if ($schedule->dailyReport) {
-                        ScheduleDeletionSupport::deleteWithDependents($schedule);
-                    } else {
-                        $schedule->delete();
-                    }
-                }
+                DailySchedule::query()
+                    ->with('dailyReport')
+                    ->where('cleaning_project_id', $project->id)
+                    ->where('user_id', (int) $assignment['user_id'])
+                    ->whereIn('schedule_kind', [
+                        CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+                        CleaningProject::SCHEDULE_KIND_REGULAR,
+                    ])
+                    ->get()
+                    ->each(function (DailySchedule $row) {
+                        if ($row->dailyReport) {
+                            ScheduleDeletionSupport::deleteWithDependents($row);
+                        } else {
+                            $row->delete();
+                        }
+                    });
 
                 continue;
             }
@@ -874,11 +978,14 @@ class CleaningProjectSupport
             ]);
 
             if ($schedule->dailyReport) {
-                EmployeeReportSupport::resyncFromSchedule($schedule->dailyReport, [
-                    'completed_units' => $units,
-                ]);
+                EmployeeReportSupport::resyncFromSchedule(
+                    $schedule->dailyReport,
+                    ['completed_units' => $units],
+                    recalculateCollectedAmount: true,
+                );
             } else {
-                ScheduleBackfillSupport::createReportIfPastBackfill($schedule);
+                $schedule->unsetRelation('dailyReport');
+                ScheduleBackfillSupport::createReportIfPastBackfill($schedule->fresh());
             }
 
             self::removeDuplicateSettlementSchedules($project, (int) $assignment['user_id'], (int) $schedule->id);
@@ -890,15 +997,16 @@ class CleaningProjectSupport
         int $userId,
         int $keepScheduleId,
     ): void {
-        $project->loadMissing('schedules.dailyReport');
-
-        $project->schedules
-            ->filter(fn (DailySchedule $row) => (int) $row->user_id === $userId
-                && (int) $row->id !== $keepScheduleId
-                && in_array($row->schedule_kind, [
-                    CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
-                    CleaningProject::SCHEDULE_KIND_REGULAR,
-                ], true))
+        DailySchedule::query()
+            ->with('dailyReport')
+            ->where('cleaning_project_id', $project->id)
+            ->where('user_id', $userId)
+            ->where('id', '!=', $keepScheduleId)
+            ->whereIn('schedule_kind', [
+                CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+                CleaningProject::SCHEDULE_KIND_REGULAR,
+            ])
+            ->get()
             ->each(function (DailySchedule $duplicate) {
                 ScheduleDeletionSupport::deleteWithDependents($duplicate);
             });

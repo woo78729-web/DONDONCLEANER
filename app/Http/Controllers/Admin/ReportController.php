@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\DailyReport;
+use App\Support\CleaningProjectSupport;
 use App\Support\CompanyRemittanceSupport;
 use App\Support\EmployeeReportSupport;
 use App\Support\ReportFilter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -177,7 +179,45 @@ class ReportController extends Controller
             return $this->error($exception->getMessage(), 422);
         }
 
-        $report = EmployeeReportSupport::applyPayload($report, $payload);
+        $reportId = (int) $report->id;
+        $userId = (int) $report->dailySchedule->user_id;
+        $projectId = (int) ($report->dailySchedule->cleaning_project_id ?? 0);
+
+        try {
+            $report = DB::transaction(function () use ($report, $payload, $reportId, $userId, $projectId) {
+                $report = EmployeeReportSupport::applyPayload($report, $payload);
+                CleaningProjectSupport::syncProjectAfterReportChange(
+                    $report->fresh(['dailySchedule.cleaningProject.employees']) ?? $report
+                );
+
+                $fresh = DailyReport::query()
+                    ->with(['dailySchedule.user', 'companyRemittance'])
+                    ->find($reportId);
+
+                if ($fresh) {
+                    return $fresh;
+                }
+
+                if ($projectId < 1) {
+                    return null;
+                }
+
+                return DailyReport::query()
+                    ->with(['dailySchedule.user', 'companyRemittance'])
+                    ->whereHas('dailySchedule', function ($query) use ($userId, $projectId) {
+                        $query->where('user_id', $userId)
+                            ->where('cleaning_project_id', $projectId);
+                    })
+                    ->latest('id')
+                    ->first();
+            });
+        } catch (\InvalidArgumentException $exception) {
+            return $this->error($exception->getMessage(), 422);
+        }
+
+        if (! $report) {
+            return $this->error('回報資料已更新，但找不到同步後的回報', 404);
+        }
 
         return $this->success(
             EmployeeReportSupport::reportPayload($report),

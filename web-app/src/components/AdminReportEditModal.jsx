@@ -41,7 +41,7 @@ export function AdminReportEditModal({
     [schedule, draft],
   );
 
-  if (!open || !report || !schedule || !draft) {
+  if (!open || !report || !schedule || !draft || report.is_project_total) {
     return null;
   }
 
@@ -145,6 +145,12 @@ export function AdminReportEditModal({
           {calculated.unitsExceedPlanned && (
             <p className="hint">
               完成台數超過排班預計，儲存後會同步調整排班台數與金額。
+            </p>
+          )}
+
+          {schedule.cleaning_project_id && schedule.schedule_kind === 'assignment' && (
+            <p className="hint">
+              此筆是專案師傅分台回報。儲存後會把這位師傅的分台改成完成台數，並同步整筆專案的其他師傅回報、總台數與結算。
             </p>
           )}
 

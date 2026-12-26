@@ -364,6 +364,235 @@ class CleaningProjectApiTest extends TestCase
             ->count());
     }
 
+    public function test_updating_employee_assignments_keeps_project_total_in_sync(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $employeeTwo = User::query()->create([
+            'account' => 'emp-split-2',
+            'password' => Hash::make('password123'),
+            'name' => '員工二',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $start = now()->subDays(3)->toDateString();
+        $end = now()->subDays(2)->toDateString();
+
+        $projectId = $this->postJson('/api/admin/projects', [
+            'employee_ids' => [$this->employee->id, $employeeTwo->id],
+            'planned_start_date' => $start,
+            'planned_end_date' => $end,
+            'customer_name' => '測試客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東市',
+            'customer_source' => 'phone',
+            'pricing_lines' => [
+                ['ac_units' => 40, 'unit_price' => 1300],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        $this->patchJson('/api/admin/projects/'.$projectId.'/assignments', [
+            'assignments' => [
+                ['user_id' => $this->employee->id, 'assigned_units' => 23],
+                ['user_id' => $employeeTwo->id, 'assigned_units' => 19],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.progress.total_units', 42)
+            ->assertJsonPath('data.progress.completed_units', 42);
+
+        $project = CleaningProject::query()->findOrFail($projectId);
+        $this->assertSame(42, (int) $project->total_ac_units);
+        $this->assertSame(2, DailySchedule::query()
+            ->where('cleaning_project_id', $projectId)
+            ->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+            ->count());
+        $this->assertEqualsCanonicalizing(
+            [23, 19],
+            $project->employees()->get()->map(fn (User $user) => (int) $user->pivot->assigned_units)->all(),
+        );
+
+        $reports = collect($this->getJson('/api/admin/reports')->assertOk()->json('data.reports'));
+        $projectRow = $reports->firstWhere('is_project_total', true);
+        $this->assertNotNull($projectRow);
+        $this->assertSame(42, (int) $projectRow['completed_units']);
+        $this->assertEqualsCanonicalizing(
+            [23, 19],
+            collect($projectRow['member_reports'])->pluck('completed_units')->map(fn ($units) => (int) $units)->all(),
+        );
+    }
+
+    public function test_admin_report_adjustment_resyncs_the_whole_project(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $employeeTwo = User::query()->create([
+            'account' => 'emp-report-sync-2',
+            'password' => Hash::make('password123'),
+            'name' => '員工二',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $start = now()->subDays(3)->toDateString();
+        $end = now()->subDays(2)->toDateString();
+
+        $projectId = $this->postJson('/api/admin/projects', [
+            'employee_ids' => [$this->employee->id, $employeeTwo->id],
+            'planned_start_date' => $start,
+            'planned_end_date' => $end,
+            'customer_name' => '測試客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東市',
+            'customer_source' => 'phone',
+            'expects_company_remittance' => true,
+            'pricing_lines' => [
+                ['ac_units' => 40, 'unit_price' => 1300],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        $this->patchJson('/api/admin/projects/'.$projectId.'/assignments', [
+            'assignments' => [
+                ['user_id' => $this->employee->id, 'assigned_units' => 23],
+                ['user_id' => $employeeTwo->id, 'assigned_units' => 19],
+            ],
+        ])->assertOk();
+
+        $secondSchedule = DailySchedule::query()
+            ->where('cleaning_project_id', $projectId)
+            ->where('user_id', $employeeTwo->id)
+            ->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+            ->firstOrFail();
+
+        $secondSchedule->dailyReport->update([
+            'completed_units' => 42,
+            'planned_units' => 42,
+        ]);
+        $secondSchedule->update(['ac_units' => 42]);
+
+        $this->patchJson('/api/admin/reports/'.$secondSchedule->dailyReport->id, [
+            'completed_units' => 19,
+            'pricing_lines' => [
+                ['ac_units' => 19, 'unit_price' => 1300],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.completed_units', 19);
+
+        $project = CleaningProject::query()->findOrFail($projectId);
+        $this->assertSame(42, (int) $project->total_ac_units);
+        $this->assertEqualsCanonicalizing(
+            [23, 19],
+            $project->employees()->get()->map(fn (User $user) => (int) $user->pivot->assigned_units)->all(),
+        );
+        $this->assertEqualsCanonicalizing(
+            [23, 19],
+            DailySchedule::query()
+                ->where('cleaning_project_id', $projectId)
+                ->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+                ->with('dailyReport')
+                ->get()
+                ->map(fn (DailySchedule $schedule) => (int) $schedule->dailyReport?->completed_units)
+                ->all(),
+        );
+    }
+
+    public function test_updating_assignments_removes_duplicate_settlement_schedules_and_repairs_total(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $employeeTwo = User::query()->create([
+            'account' => 'emp-dup-2',
+            'password' => Hash::make('password123'),
+            'name' => '員工二',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $start = now()->subDays(3)->toDateString();
+        $end = now()->subDays(2)->toDateString();
+
+        $projectId = $this->postJson('/api/admin/projects', [
+            'employee_ids' => [$this->employee->id, $employeeTwo->id],
+            'planned_start_date' => $start,
+            'planned_end_date' => $end,
+            'customer_name' => '測試客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東市',
+            'customer_source' => 'phone',
+            'pricing_lines' => [
+                ['ac_units' => 40, 'unit_price' => 1300],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        $this->patchJson('/api/admin/projects/'.$projectId.'/assignments', [
+            'assignments' => [
+                ['user_id' => $this->employee->id, 'assigned_units' => 23],
+                ['user_id' => $employeeTwo->id, 'assigned_units' => 19],
+            ],
+        ])->assertOk();
+
+        $duplicate = DailySchedule::query()->create([
+            'cleaning_project_id' => $projectId,
+            'schedule_kind' => CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+            'user_id' => $employeeTwo->id,
+            'work_date' => $start,
+            'start_time' => '09:00',
+            'end_time' => '17:00',
+            'customer_name' => '測試客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東市',
+            'customer_source' => 'phone',
+            'pricing_lines' => [['ac_units' => 23, 'unit_price' => 1300]],
+            'units_allocated' => 23,
+            'ac_units' => 23,
+            'unit_price' => 1300,
+            'cleaning_price' => 29900,
+            'task_details' => '23台',
+        ]);
+
+        \App\Models\DailyReport::query()->create([
+            'schedule_id' => $duplicate->id,
+            'planned_units' => 23,
+            'completed_units' => 23,
+            'skipped_units' => 0,
+            'collected_amount' => 29900,
+            'paid_to_company' => false,
+        ]);
+
+        $project = CleaningProject::query()->findOrFail($projectId);
+        $project->total_ac_units = 65;
+        $project->ac_units = 65;
+        $project->save();
+
+        $response = $this->patchJson('/api/admin/projects/'.$projectId.'/assignments', [
+            'assignments' => [
+                ['user_id' => $this->employee->id, 'assigned_units' => 23],
+                ['user_id' => $employeeTwo->id, 'assigned_units' => 19],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.progress.total_units', 42);
+
+        $completedByUser = collect($response->json('data.employee_assignments'))
+            ->mapWithKeys(fn (array $assignment) => [(int) $assignment['user_id'] => (int) $assignment['completed_units']]);
+
+        $this->assertSame(23, $completedByUser[$this->employee->id]);
+        $this->assertSame(19, $completedByUser[$employeeTwo->id]);
+        $this->assertSame(42, (int) $project->fresh()->total_ac_units);
+        $this->assertSame(2, DailySchedule::query()
+            ->where('cleaning_project_id', $projectId)
+            ->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+            ->count());
+        $this->assertDatabaseMissing('daily_schedules', ['id' => $duplicate->id]);
+    }
+
     public function test_consolidate_settlement_merges_daily_schedules_into_single_assignment(): void
     {
         Sanctum::actingAs($this->admin);
