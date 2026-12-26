@@ -33,8 +33,9 @@ class MonthDataRepairSupport
         foreach ($projects as $project) {
             $before = $beforeSnapshots[$project->id];
             $error = null;
+            $needsManual = (bool) $before['needs_manual'];
 
-            if (! $dryRun) {
+            if (! $dryRun && ! $needsManual) {
                 try {
                     self::repairProject($project);
                     $project = $project->fresh(['employees', 'schedules.dailyReport', 'schedules.user']) ?? $project;
@@ -44,11 +45,11 @@ class MonthDataRepairSupport
                 }
             }
 
-            $after = $dryRun
-                ? self::expectedAfter($before)
+            $after = $dryRun || $needsManual
+                ? ($needsManual ? $before : self::expectedAfter($before))
                 : self::inspectProject($project);
 
-            $changed = $before['issues'] !== [];
+            $changed = $before['issues'] !== [] && ! $needsManual;
             if (! $dryRun && $changed && $error === null) {
                 $repairedCount++;
             }
@@ -64,6 +65,7 @@ class MonthDataRepairSupport
                 'issues' => $before['issues'],
                 'remaining_issues' => $dryRun ? [] : $after['issues'],
                 'needs_repair' => $changed,
+                'needs_manual' => $needsManual,
                 'repaired' => ! $dryRun && $changed && $error === null && $after['issues'] === [],
                 'error' => $error,
             ];
@@ -104,6 +106,7 @@ class MonthDataRepairSupport
             'project_count' => count($projectResults),
             'issue_count' => $issueCount,
             'needs_repair_count' => collect($projectResults)->where('needs_repair', true)->count(),
+            'needs_manual_count' => collect($projectResults)->where('needs_manual', true)->count(),
             'repaired_count' => $repairedCount,
             'error_count' => $errorCount,
             'cleanup' => $cleanup,
@@ -155,9 +158,10 @@ class MonthDataRepairSupport
 
     /**
      * @return array{
-     *     assignments:list<array{user_id:int,name:string,assigned_units:int}>,
+     *     assignments:list<array{user_id:int,name:string,assigned_units:int,report_units:int}>,
      *     totals:array{total_ac_units:int,assigned_units:int,settlement_units:int,completed_units:int,supplement_units:int},
-     *     issues:list<string>
+     *     issues:list<string>,
+     *     needs_manual:bool
      * }
      */
     private static function inspectProject(CleaningProject $project): array
@@ -186,6 +190,9 @@ class MonthDataRepairSupport
         );
         $expectedTotal = $assignedTotal + $supplementUnits;
         $issues = [];
+        $splitMismatch = false;
+        $settlementReportTotal = 0;
+        $reportLabels = [];
 
         foreach ($project->employees as $employee) {
             $employeeSettlements = $settlementSchedules->where('user_id', $employee->id);
@@ -199,18 +206,50 @@ class MonthDataRepairSupport
             $reportUnits = (int) $employeeSettlements->sum(
                 fn (DailySchedule $schedule) => (int) ($schedule->dailyReport?->completed_units ?? 0)
             );
+            $settlementReportTotal += $reportUnits;
+            $reportLabels[] = $employee->name.' '.$reportUnits.' 台';
 
-            if ($assignedUnits > 0 && $employeeSettlements->isNotEmpty() && $reportUnits !== $assignedUnits) {
-                $issues[] = sprintf('%s 回報 %d 台，分台應為 %d 台', $employee->name, $reportUnits, $assignedUnits);
+            foreach ($assignments as $index => $assignment) {
+                if ((int) $assignment['user_id'] === (int) $employee->id) {
+                    $assignments[$index]['report_units'] = $reportUnits;
+                }
+            }
+
+            if ($employeeSettlements->isNotEmpty() && $reportUnits !== $assignedUnits) {
+                $splitMismatch = true;
             }
         }
 
-        if ($assignedTotal > 0 && $settlementUnits !== $assignedTotal) {
-            $issues[] = sprintf('結算班表合計 %d 台，分台合計 %d 台', $settlementUnits, $assignedTotal);
+        $needsManual = $assignedTotal > 0
+            && $splitMismatch
+            && $settlementReportTotal === $assignedTotal;
+
+        if ($needsManual) {
+            $issues[] = '回報分台與原分台不同，合計仍是 '.$assignedTotal.' 台。這筆請手動修改：'.implode('、', $reportLabels);
+        } else {
+            foreach ($project->employees as $employee) {
+                $employeeSettlements = $settlementSchedules->where('user_id', $employee->id);
+                $assignedUnits = (int) (collect($assignments)->firstWhere('user_id', (int) $employee->id)['assigned_units'] ?? 0);
+                $reportUnits = (int) $employeeSettlements->sum(
+                    fn (DailySchedule $schedule) => (int) ($schedule->dailyReport?->completed_units ?? 0)
+                );
+
+                if ($assignedUnits > 0 && $employeeSettlements->isNotEmpty() && $reportUnits !== $assignedUnits) {
+                    $issues[] = sprintf('%s 回報 %d 台，分台應為 %d 台', $employee->name, $reportUnits, $assignedUnits);
+                }
+            }
+
+            if ($assignedTotal > 0 && $settlementUnits !== $assignedTotal) {
+                $issues[] = sprintf('結算班表合計 %d 台，分台合計 %d 台', $settlementUnits, $assignedTotal);
+            }
+
+            if ($assignedTotal > 0 && (int) $project->total_ac_units !== $expectedTotal) {
+                $issues[] = sprintf('專案總台數 %d 台，應為 %d 台', (int) $project->total_ac_units, $expectedTotal);
+            }
         }
 
-        if ($assignedTotal > 0 && (int) $project->total_ac_units !== $expectedTotal) {
-            $issues[] = sprintf('專案總台數 %d 台，應為 %d 台', (int) $project->total_ac_units, $expectedTotal);
+        if ($needsManual && (int) $project->total_ac_units !== $settlementReportTotal + $supplementUnits) {
+            $issues[] = sprintf('專案總台數目前 %d 台，手動修改後會依你填的台數重算', (int) $project->total_ac_units);
         }
 
         return [
@@ -223,19 +262,22 @@ class MonthDataRepairSupport
                 'supplement_units' => $supplementUnits,
             ],
             'issues' => array_values(array_unique($issues)),
+            'needs_manual' => $needsManual,
         ];
     }
 
     /**
      * @param  array{
-     *     assignments:list<array{user_id:int,name:string,assigned_units:int}>,
+     *     assignments:list<array{user_id:int,name:string,assigned_units:int,report_units?:int}>,
      *     totals:array{total_ac_units:int,assigned_units:int,settlement_units:int,completed_units:int,supplement_units:int},
-     *     issues:list<string>
+     *     issues:list<string>,
+     *     needs_manual?:bool
      * }  $before
      * @return array{
-     *     assignments:list<array{user_id:int,name:string,assigned_units:int}>,
+     *     assignments:list<array{user_id:int,name:string,assigned_units:int,report_units?:int}>,
      *     totals:array{total_ac_units:int,assigned_units:int,settlement_units:int,completed_units:int,supplement_units:int},
-     *     issues:list<string>
+     *     issues:list<string>,
+     *     needs_manual?:bool
      * }
      */
     private static function expectedAfter(array $before): array
@@ -243,7 +285,7 @@ class MonthDataRepairSupport
         $assignedTotal = (int) $before['totals']['assigned_units'];
         $supplementUnits = (int) $before['totals']['supplement_units'];
 
-        if ($assignedTotal < 1) {
+        if ($assignedTotal < 1 || ! empty($before['needs_manual'])) {
             return $before;
         }
 
@@ -257,11 +299,12 @@ class MonthDataRepairSupport
                 'supplement_units' => $supplementUnits,
             ],
             'issues' => [],
+            'needs_manual' => false,
         ];
     }
 
     /**
-     * @return list<array{user_id:int,name:string,assigned_units:int}>
+     * @return list<array{user_id:int,name:string,assigned_units:int,report_units:int}>
      */
     private static function resolveAssignments(CleaningProject $project): array
     {
@@ -274,6 +317,7 @@ class MonthDataRepairSupport
                 'user_id' => (int) $employee->id,
                 'name' => (string) $employee->name,
                 'assigned_units' => $units,
+                'report_units' => 0,
             ];
             $pivotTotal += $units;
         }

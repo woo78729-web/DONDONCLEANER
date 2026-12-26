@@ -155,6 +155,112 @@ class MonthDataRepairApiTest extends TestCase
         );
     }
 
+    public function test_month_repair_leaves_collection_reassigned_projects_for_manual_edit(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $employeeTwo = User::query()->create([
+            'account' => 'emp-repair-manual-2',
+            'password' => Hash::make('password123'),
+            'name' => '員工二',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $start = now()->subDays(3)->toDateString();
+        $end = now()->subDays(2)->toDateString();
+        $yearMonth = now()->subDays(3)->format('Y-m');
+
+        $projectId = $this->postJson('/api/admin/projects', [
+            'employee_ids' => [$this->employee->id, $employeeTwo->id],
+            'planned_start_date' => $start,
+            'planned_end_date' => $end,
+            'customer_name' => '測試客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東市',
+            'customer_source' => 'phone',
+            'pricing_lines' => [
+                ['ac_units' => 12, 'unit_price' => 1300],
+            ],
+        ])->assertCreated()->json('data.id');
+
+        $this->patchJson('/api/admin/projects/'.$projectId.'/assignments', [
+            'assignments' => [
+                ['user_id' => $this->employee->id, 'assigned_units' => 6],
+                ['user_id' => $employeeTwo->id, 'assigned_units' => 6],
+            ],
+        ])->assertOk();
+
+        $firstSchedule = DailySchedule::query()
+            ->where('cleaning_project_id', $projectId)
+            ->where('user_id', $this->employee->id)
+            ->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+            ->firstOrFail();
+        $secondSchedule = DailySchedule::query()
+            ->where('cleaning_project_id', $projectId)
+            ->where('user_id', $employeeTwo->id)
+            ->where('schedule_kind', CleaningProject::SCHEDULE_KIND_ASSIGNMENT)
+            ->firstOrFail();
+
+        $firstSchedule->update(['ac_units' => 12, 'units_allocated' => 12]);
+        $firstSchedule->dailyReport->update([
+            'planned_units' => 12,
+            'completed_units' => 12,
+        ]);
+        $secondSchedule->dailyReport->update([
+            'planned_units' => 0,
+            'completed_units' => 0,
+        ]);
+
+        $project = CleaningProject::query()->findOrFail($projectId);
+        $project->total_ac_units = 18;
+        $project->ac_units = 18;
+        $project->save();
+
+        $preview = $this->getJson('/api/admin/data-repair?year_month='.$yearMonth)
+            ->assertOk()
+            ->json('data');
+
+        $row = collect($preview['projects'])->firstWhere('project_id', $projectId);
+        $this->assertNotNull($row);
+        $this->assertTrue($row['needs_manual']);
+        $this->assertFalse($row['needs_repair']);
+
+        $this->postJson('/api/admin/data-repair', [
+            'year_month' => $yearMonth,
+        ])->assertOk();
+
+        $this->assertSame(12, (int) $firstSchedule->fresh()->dailyReport->completed_units);
+        $this->assertSame(0, (int) $secondSchedule->fresh()->dailyReport->completed_units);
+        $this->assertEqualsCanonicalizing(
+            [6, 6],
+            CleaningProject::query()->findOrFail($projectId)
+                ->employees()
+                ->get()
+                ->map(fn (User $user) => (int) $user->pivot->assigned_units)
+                ->all(),
+        );
+
+        $this->patchJson('/api/admin/projects/'.$projectId.'/assignments', [
+            'assignments' => [
+                ['user_id' => $this->employee->id, 'assigned_units' => 12],
+                ['user_id' => $employeeTwo->id, 'assigned_units' => 0],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('data.progress.total_units', 12);
+
+        $this->assertEqualsCanonicalizing(
+            [12, 0],
+            CleaningProject::query()->findOrFail($projectId)
+                ->employees()
+                ->get()
+                ->map(fn (User $user) => (int) $user->pivot->assigned_units)
+                ->all(),
+        );
+    }
+
     public function test_customer_service_cannot_run_month_repair(): void
     {
         $customerService = User::query()->create([

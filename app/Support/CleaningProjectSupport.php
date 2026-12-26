@@ -608,7 +608,11 @@ class CleaningProjectSupport
                 CleaningProject::SCHEDULE_KIND_SUPPLEMENT,
             ], true));
 
-        return $project->employees->map(function (User $employee) use ($settlementSchedules) {
+        $pivotTotal = (int) $project->employees->sum(
+            fn (User $employee) => (int) ($employee->pivot?->assigned_units ?? 0)
+        );
+
+        return $project->employees->map(function (User $employee) use ($settlementSchedules, $pivotTotal) {
             $employeeSchedules = $settlementSchedules->where('user_id', $employee->id);
             $assignmentSchedule = $employeeSchedules->first(fn (DailySchedule $schedule) => in_array($schedule->schedule_kind, [
                 CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
@@ -616,7 +620,7 @@ class CleaningProjectSupport
             ], true));
             $assignedUnits = (int) ($employee->pivot?->assigned_units ?? 0);
 
-            if ($assignedUnits < 1) {
+            if ($assignedUnits < 1 && $pivotTotal < 1) {
                 $assignedUnits = (int) $employeeSchedules
                     ->whereIn('schedule_kind', [
                         CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
