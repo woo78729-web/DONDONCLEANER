@@ -36,7 +36,7 @@ class CompanyRemittanceSupport
         $project->loadMissing(['schedules.dailyReport', 'schedules.user']);
 
         if (! (bool) $project->expects_company_remittance) {
-            self::purgeProjectRemittances($project);
+            self::syncUnflaggedProjectRemittances($project);
 
             return;
         }
@@ -977,6 +977,35 @@ class CompanyRemittanceSupport
             ->map(fn ($schedule) => $schedule->dailyReport)
             ->filter(fn ($report) => $report && $report->paid_to_company)
             ->values();
+    }
+
+    /**
+     * 專案沒勾整筆匯款時，仍要把回報上已標成客戶匯款的單列入宏逸帳戶。
+     * 整筆專案匯款列會清掉，改依各筆回報各自入帳，避免帳上有應退、匯款表卻沒有這筆。
+     */
+    private static function syncUnflaggedProjectRemittances(CleaningProject $project): void
+    {
+        $project->loadMissing(['schedules.dailyReport']);
+
+        CompanyRemittance::query()
+            ->where('cleaning_project_id', $project->id)
+            ->delete();
+
+        foreach ($project->schedules as $schedule) {
+            $report = $schedule->dailyReport;
+
+            if (! $report) {
+                continue;
+            }
+
+            if ($report->paid_to_company) {
+                self::syncStandaloneReport($report);
+
+                continue;
+            }
+
+            CompanyRemittance::query()->where('report_id', $report->id)->delete();
+        }
     }
 
     private static function purgeProjectRemittances(CleaningProject $project): void

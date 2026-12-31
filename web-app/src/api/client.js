@@ -214,6 +214,12 @@ class AcCleaningApi {
     });
   }
 
+  getEmployeeSettlementLedger(yearMonth) {
+    return this.request('GET', '/employee/reports/settlement-ledger', {
+      params: yearMonth ? { year_month: yearMonth } : undefined,
+    });
+  }
+
   submitEmployeeReport(payload) {
     return this.request('POST', '/employee/reports', { body: payload });
   }

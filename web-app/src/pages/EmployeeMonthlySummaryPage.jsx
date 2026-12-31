@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Layout } from '../components/Layout';
 import { PageAlert } from '../components/PageAlert';
+import { SettlementLedgerTable } from '../components/SettlementLedgerTable';
 import { api } from '../api/client';
 
 function currentYearMonth() {
@@ -15,6 +16,8 @@ function formatMoney(value) {
 export default function EmployeeMonthlySummaryPage() {
   const [yearMonth, setYearMonth] = useState(currentYearMonth());
   const [data, setData] = useState(null);
+  const [ledger, setLedger] = useState(null);
+  const [ledgerViewMode, setLedgerViewMode] = useState('detail');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -23,8 +26,12 @@ export default function EmployeeMonthlySummaryPage() {
     setError('');
 
     try {
-      const result = await api.getEmployeeSummary(nextYearMonth);
-      setData(result.data);
+      const [summaryResult, ledgerResult] = await Promise.all([
+        api.getEmployeeSummary(nextYearMonth),
+        api.getEmployeeSettlementLedger(nextYearMonth),
+      ]);
+      setData(summaryResult.data);
+      setLedger(ledgerResult.data);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -150,6 +157,38 @@ export default function EmployeeMonthlySummaryPage() {
               </dl>
             </section>
           )}
+
+          <section className="card table-card settlement-ledger-card">
+            <div className="card-header" style={{ padding: '16px 16px 0' }}>
+              <h2 className="card-title">明細報表</h2>
+              <p className="hint">
+                只列出您自己的回報。淨額 = 應收現場 − 應退師傅；正數是應繳公司，退 XXX 是公司應退給您。
+              </p>
+            </div>
+            <div className="filter-toolbar" style={{ padding: '0 16px 16px' }}>
+              <div className="toolbar-actions">
+                <button
+                  type="button"
+                  className={`btn btn-sm ${ledgerViewMode === 'daily' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setLedgerViewMode('daily')}
+                >
+                  按日加總
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${ledgerViewMode === 'detail' ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={() => setLedgerViewMode('detail')}
+                >
+                  逐筆明細
+                </button>
+              </div>
+            </div>
+            <SettlementLedgerTable
+              ledger={ledger}
+              viewMode={ledgerViewMode}
+              showEmployee={false}
+            />
+          </section>
         </>
       )}
     </Layout>

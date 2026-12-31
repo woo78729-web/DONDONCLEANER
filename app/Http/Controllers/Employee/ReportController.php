@@ -8,6 +8,7 @@ use App\Models\DailySchedule;
 use App\Support\EmployeeMonthlySummary;
 use App\Support\EmployeeReportSupport;
 use App\Support\EmployeeScheduleSupport;
+use App\Support\EmployeeSettlementLedger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -75,6 +76,20 @@ class ReportController extends Controller
         return $this->success(
             EmployeeMonthlySummary::build((int) $request->user()->id, $yearMonth),
             '本月帳務查詢成功'
+        );
+    }
+
+    public function settlementLedger(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'year_month' => ['nullable', 'regex:/^\d{4}-\d{2}$/'],
+        ]);
+
+        $yearMonth = $validated['year_month'] ?? now()->format('Y-m');
+
+        return $this->success(
+            EmployeeSettlementLedger::build($yearMonth, (int) $request->user()->id),
+            '本月帳務明細查詢成功'
         );
     }
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\DailyReport;
 use App\Models\DailySchedule;
 use App\Models\User;
 use App\Support\EmployeeRemittance;
@@ -91,6 +92,81 @@ class EmployeeReportApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.total_collected', 4500)
             ->assertJsonPath('data.completed_units', 3);
+    }
+
+    public function test_employee_can_view_own_settlement_ledger_only(): void
+    {
+        $other = User::query()->create([
+            'account' => 'emp2',
+            'password' => Hash::make('password123'),
+            'name' => '其他員工',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $workDate = now()->toDateString();
+        $yearMonth = now()->format('Y-m');
+
+        $ownSchedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $this->employee->id,
+            'work_date' => $workDate,
+            'ac_units' => 2,
+            'pricing_lines' => [
+                ['ac_units' => 2, 'unit_price' => 1000],
+            ],
+            'cleaning_price' => 2000,
+            'unit_price' => 1000,
+            'task_details' => '2台1000',
+        ]));
+
+        DailyReport::query()->create([
+            'schedule_id' => $ownSchedule->id,
+            'planned_units' => 2,
+            'completed_units' => 2,
+            'collected_amount' => 2000,
+            'paid_to_company' => false,
+        ]);
+
+        $otherSchedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $other->id,
+            'work_date' => $workDate,
+            'ac_units' => 3,
+            'pricing_lines' => [
+                ['ac_units' => 3, 'unit_price' => 1000],
+            ],
+            'cleaning_price' => 3000,
+            'unit_price' => 1000,
+            'task_details' => '3台1000',
+        ]));
+
+        DailyReport::query()->create([
+            'schedule_id' => $otherSchedule->id,
+            'planned_units' => 3,
+            'completed_units' => 3,
+            'collected_amount' => 3000,
+            'paid_to_company' => false,
+        ]);
+
+        Sanctum::actingAs($this->employee);
+
+        $response = $this->getJson('/api/employee/reports/settlement-ledger?year_month='.$yearMonth.'&user_id='.$other->id)
+            ->assertOk()
+            ->assertJsonPath('data.user_id', $this->employee->id)
+            ->assertJsonCount(1, 'data.detail_rows')
+            ->assertJsonPath('data.detail_rows.0.user_id', $this->employee->id)
+            ->assertJsonPath('data.totals.collect_from_employee', 800);
+
+        $this->assertSame($this->employee->id, $response->json('data.detail_rows.0.user_id'));
+
+        $this->getJson('/api/admin/accounting/settlement-ledger?year_month='.$yearMonth)
+            ->assertForbidden();
+
+        Sanctum::actingAs($this->admin);
+
+        $this->getJson('/api/employee/reports/settlement-ledger?year_month='.$yearMonth)
+            ->assertForbidden();
     }
 
     public function test_employee_cannot_resubmit_report(): void

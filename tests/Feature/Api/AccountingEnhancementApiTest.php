@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\CleaningProject;
+use App\Models\CompanyRemittance;
 use App\Models\DailyReport;
 use App\Models\DailySchedule;
 use App\Models\User;
@@ -433,5 +434,61 @@ class AccountingEnhancementApiTest extends TestCase
         $report->refresh();
         $this->assertTrue($report->paid_to_company);
         $this->assertSame(0, (int) $report->collected_amount);
+    }
+
+    public function test_project_report_marked_remittance_still_appears_when_project_flag_is_off(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $workDate = '2026-12-07';
+        $yearMonth = '2026-12';
+
+        $project = CleaningProject::query()->create([
+            'project_code' => 'PGREEN-001',
+            'status' => CleaningProject::STATUS_IN_PROGRESS,
+            'customer_name' => '綠島客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東縣綠島鄉',
+            'customer_source' => 'phone',
+            'total_ac_units' => 23,
+            'ac_units' => 23,
+            'unit_price' => 1300,
+            'cleaning_price' => 29900,
+            'pricing_lines' => [['ac_units' => 23, 'unit_price' => 1300]],
+            'expects_company_remittance' => false,
+            'planned_start_date' => $workDate,
+            'planned_end_date' => '2026-12-11',
+        ]);
+
+        $schedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'cleaning_project_id' => $project->id,
+            'schedule_kind' => CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+            'user_id' => $this->employee->id,
+            'work_date' => $workDate,
+            'customer_name' => '綠島客戶',
+            'pricing_lines' => [['ac_units' => 23, 'unit_price' => 1300]],
+            'ac_units' => 23,
+            'cleaning_price' => 29900,
+            'unit_price' => 1300,
+            'task_details' => '23台1300',
+        ]));
+
+        DailyReport::query()->create([
+            'schedule_id' => $schedule->id,
+            'planned_units' => 23,
+            'completed_units' => 23,
+            'collected_amount' => 0,
+            'paid_to_company' => true,
+        ]);
+
+        $response = $this->getJson('/api/admin/accounting?year_month='.$yearMonth)
+            ->assertOk();
+
+        $transfer = collect($response->json('data.company_transfers'))
+            ->first(fn (array $row) => (int) $row['amount'] === 29900);
+
+        $this->assertNotNull($transfer);
+        $this->assertSame(29900, (int) $response->json('data.totals.company_inbound_expected'));
+        $this->assertSame(1, CompanyRemittance::query()->count());
     }
 }

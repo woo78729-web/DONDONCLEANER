@@ -141,6 +141,7 @@ Route::middleware(['auth:sanctum', 'role:employee', 'employee.onboarded'])->pref
     Route::get('/reports/pending', [EmployeeReportController::class, 'pending']);
     Route::get('/reports/history', [EmployeeReportController::class, 'index']);
     Route::get('/reports/summary', [EmployeeReportController::class, 'summary']);
+    Route::get('/reports/settlement-ledger', [EmployeeReportController::class, 'settlementLedger']);
     Route::post('/reports', [EmployeeReportController::class, 'store']);
     Route::get('/maintenance-reports', [EmployeeMaintenanceReportController::class, 'index']);
     Route::post('/maintenance-reports', [EmployeeMaintenanceReportController::class, 'store']);
