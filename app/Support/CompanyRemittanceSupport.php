@@ -361,7 +361,8 @@ class CompanyRemittanceSupport
         }
 
         return [
-            'total_amount' => max((int) $report->collected_amount, (int) $summary['collect_from_employee']),
+            // 實收若只填未稅金額，客戶總額仍要含向客戶多收的 5%。
+            'total_amount' => max((int) $report->collected_amount, (int) $summary['customer_amount']),
             'employee_received' => (int) $report->collected_amount,
             'company_inbound_amount' => null,
             'collect_from_employee' => (int) $summary['collect_from_employee'],

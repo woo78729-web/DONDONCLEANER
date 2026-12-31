@@ -97,6 +97,42 @@ class AccountingEnhancementApiTest extends TestCase
         $this->assertSame('hongyi', $invoiceTaxEntry['partner']);
     }
 
+    public function test_customer_total_includes_charged_tax_when_collected_amount_is_pretax(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        $workDate = now()->toDateString();
+        $schedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $this->employee->id,
+            'work_date' => $workDate,
+            'needs_invoice' => true,
+            'pricing_lines' => [[
+                'ac_units' => 2,
+                'unit_price' => 1500,
+                'invoice_type' => 'duplicate',
+                'charge_customer_tax' => true,
+            ]],
+            'ac_units' => 2,
+            'unit_price' => 1500,
+            'cleaning_price' => 3150,
+        ]));
+
+        DailyReport::query()->create([
+            'schedule_id' => $schedule->id,
+            'planned_units' => 2,
+            'completed_units' => 2,
+            'has_tax' => true,
+            'collected_amount' => 3000,
+            'paid_to_company' => false,
+            'report_invoice_tax_cost' => 240,
+        ]);
+
+        $this->getJson('/api/admin/accounting?year_month='.now()->format('Y-m'))
+            ->assertOk()
+            ->assertJsonPath('data.employees.0.total_job_amount', 3150)
+            ->assertJsonPath('data.employees.0.invoice_surcharge_due', 150);
+    }
+
     public function test_accounting_postage_counts_invoice_schedules_without_report_postage(): void
     {
         Sanctum::actingAs($this->admin);

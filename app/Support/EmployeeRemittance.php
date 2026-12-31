@@ -156,6 +156,7 @@ class EmployeeRemittance
      *     remittance_company_share:int,
      *     invoice_surcharge_due:int,
      *     invoice_tax_cost:int,
+     *     customer_amount:int,
      *     completed_units:int
      * }
      */
@@ -176,6 +177,7 @@ class EmployeeRemittance
         $invoiceSurchargeDue = 0;
         $invoiceTaxCost = 0;
         $invoiceBase = 0;
+        $customerAmountTotal = 0;
         $unitsTotal = 0;
 
         foreach ($scaledLines as $line) {
@@ -187,6 +189,7 @@ class EmployeeRemittance
 
             $base = $totals['subtotal'];
             $customerAmount = $totals['customer_amount'];
+            $customerAmountTotal += $customerAmount;
             $surcharge = max(0, $customerAmount - $base);
             $companyShare = $units * self::remittancePerUnit($unitPrice);
             $companyShareDue += $companyShare;
@@ -222,6 +225,7 @@ class EmployeeRemittance
             'invoice_surcharge_due' => $invoiceSurchargeDue,
             'invoice_base' => $invoiceBase,
             'invoice_tax_cost' => $invoiceTaxCost,
+            'customer_amount' => $customerAmountTotal,
             'completed_units' => $unitsTotal,
         ];
     }
