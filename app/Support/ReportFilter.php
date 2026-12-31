@@ -174,16 +174,8 @@ class ReportFilter
         }
 
         $skipReasons = $sorted->pluck('skip_reason')->filter()->unique()->values();
-        $memberReports = $payloads->map(function (array $payload) {
-            $schedule = $payload['daily_schedule'] ?? null;
-            if (is_object($schedule) && method_exists($schedule, 'toArray')) {
-                $schedule = $schedule->toArray();
-            }
-
-            return [
-                ...$payload,
-                'daily_schedule' => is_array($schedule) ? $schedule : [],
-            ];
+        $memberReports = $sorted->map(function (DailyReport $report) use ($project) {
+            return self::memberReportPayload($report, $project);
         })->values()->all();
 
         return [
@@ -208,6 +200,32 @@ class ReportFilter
             'company_remittance' => $remittance,
             'daily_schedule' => $schedule,
         ];
+    }
+
+    /**
+     * 專案合計只算一次。展開列只顯示這位師傅自己的台數與金額，不把整筆匯款再掛到個人身上。
+     *
+     * @return array<string, mixed>
+     */
+    private static function memberReportPayload(DailyReport $report, mixed $project): array
+    {
+        $payload = EmployeeReportSupport::reportPayload($report);
+        $schedule = $payload['daily_schedule'] ?? null;
+        if (is_object($schedule) && method_exists($schedule, 'toArray')) {
+            $schedule = $schedule->toArray();
+        }
+
+        $payload['daily_schedule'] = is_array($schedule) ? $schedule : [];
+
+        if ($project && (bool) $project->expects_company_remittance) {
+            $share = CompanyRemittanceSupport::financialBreakdown($report);
+            $payload['total_amount'] = (int) ($share['total_amount'] ?? 0);
+            $payload['employee_received'] = 0;
+            $payload['company_inbound_amount'] = 0;
+            $payload['paid_to_company'] = true;
+        }
+
+        return $payload;
     }
 
     /**

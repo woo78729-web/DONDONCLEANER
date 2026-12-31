@@ -248,6 +248,13 @@ class ReportFilterApiTest extends TestCase
         $this->assertTrue(
             collect($projectRow['member_reports'])->every(fn (array $member) => (int) $member['employee_received'] === 0),
         );
+        $this->assertEqualsCanonicalizing(
+            [29900, 24700],
+            collect($projectRow['member_reports'])->pluck('total_amount')->map(fn ($amount) => (int) $amount)->all(),
+        );
+        $this->assertTrue(
+            collect($projectRow['member_reports'])->every(fn (array $member) => (int) $member['company_inbound_amount'] === 0),
+        );
     }
 
     private function createReport(User $employee, string $workDate, int $units, int $amount): void

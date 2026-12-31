@@ -2161,6 +2161,10 @@ select option {
   border-right: 1px solid rgba(255, 140, 0, 0.35);
 }
 
+.data-table tbody tr.row-project-group {
+  cursor: pointer;
+}
+
 .report-units-changed {
   display: inline-flex;
   align-items: center;

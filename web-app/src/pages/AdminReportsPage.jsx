@@ -20,6 +20,7 @@ export default function AdminReportsPage() {
   const [editingReport, setEditingReport] = useState(null);
   const [projectFix, setProjectFix] = useState(null);
   const [savingProjectFix, setSavingProjectFix] = useState(false);
+  const [expandedProjects, setExpandedProjects] = useState({});
 
   const canEdit = user?.role === 'admin';
 
@@ -173,16 +174,22 @@ export default function AdminReportsPage() {
                     const workDate = report.daily_schedule?.work_date?.slice?.(0, 10)
                       ?? report.daily_schedule?.work_date;
                     const memberReports = Array.isArray(report.member_reports) ? report.member_reports : [];
+                    const projectKey = String(report.daily_schedule?.cleaning_project_id || report.id);
+                    const projectExpanded = Boolean(expandedProjects[projectKey]);
 
                     return (
                     <Fragment key={report.id}>
-                    <tr className={hasUnitChange ? 'row-report-changed' : ''}>
+                    <tr
+                      className={`${hasUnitChange ? 'row-report-changed' : ''}${isProjectTotal ? ' row-project-group' : ''}`.trim()}
+                      onClick={isProjectTotal ? () => setExpandedProjects((prev) => ({ ...prev, [projectKey]: !prev[projectKey] })) : undefined}
+                    >
                       <td>
                         {workDate}
                         {isProjectTotal && (
                           <div className="hint">
                             專案{report.project_code ? ` ${report.project_code}` : ''}
                             {report.member_report_count > 1 ? ` · 合計 ${report.member_report_count} 筆` : ' · 總額'}
+                            {memberReports.length > 0 ? (projectExpanded ? ' · 收合' : ' · 點開看各師傅') : ''}
                           </div>
                         )}
                       </td>
@@ -250,7 +257,14 @@ export default function AdminReportsPage() {
                       {canEdit && (
                         <td>
                           {isProjectTotal ? (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openProjectFix(report)}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openProjectFix(report);
+                              }}
+                            >
                               修正整筆
                             </button>
                           ) : (
@@ -261,7 +275,7 @@ export default function AdminReportsPage() {
                         </td>
                       )}
                     </tr>
-                    {isProjectTotal && memberReports.map((memberReport) => {
+                    {isProjectTotal && projectExpanded && memberReports.map((memberReport) => {
                       const memberPlanned = memberReport.planned_units ?? memberReport.daily_schedule?.ac_units;
                       const memberDate = memberReport.daily_schedule?.work_date?.slice?.(0, 10)
                         ?? memberReport.daily_schedule?.work_date;
@@ -284,7 +298,7 @@ export default function AdminReportsPage() {
                           </td>
                           <td className="num">
                             {memberReport.paid_to_company
-                              ? formatMoney(memberReport.company_inbound_amount ?? 0)
+                              ? '—'
                               : '-'}
                           </td>
                           <td>
