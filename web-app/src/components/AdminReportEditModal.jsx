@@ -3,6 +3,7 @@ import { PricingLineEditor } from './PricingLineEditor';
 import {
   buildReportPayload,
   calculateEmployeeReportDraft,
+  projectExpectsRemittance,
   ensureMismatchPricingLines,
   syncDraftFromPricingLines,
 } from '../utils/employeeReport';
@@ -27,8 +28,8 @@ export function AdminReportEditModal({
         needs_invoice_and_mail: Boolean(report.needs_invoice_and_mail),
         needs_receipt_and_mail: Boolean(report.needs_receipt_and_mail),
         temporary_request: report.temporary_request || '',
-        collected_amount: String(report.collected_amount ?? 0),
-        paid_to_company: Boolean(report.paid_to_company),
+        collected_amount: projectExpectsRemittance(schedule) ? '0' : String(report.collected_amount ?? 0),
+        paid_to_company: projectExpectsRemittance(schedule) || Boolean(report.paid_to_company),
         travel_allowance: String(report.travel_allowance ?? 0),
       }));
       setSubmitting(false);
@@ -207,7 +208,7 @@ export function AdminReportEditModal({
           </label>
 
           <label className="field field-checkbox">
-            <input type="checkbox" checked={draft.paid_to_company} onChange={(event) => updateDraft({ paid_to_company: event.target.checked })} />
+            <input type="checkbox" checked={draft.paid_to_company} disabled={projectExpectsRemittance(schedule)} onChange={(event) => updateDraft({ paid_to_company: event.target.checked })} />
             <span>客戶匯款給公司</span>
           </label>
 

@@ -188,8 +188,8 @@ export function buildReportPayload(schedule, draft) {
     needs_invoice_and_mail: Boolean(draft.needs_invoice_and_mail),
     needs_receipt_and_mail: Boolean(draft.needs_receipt_and_mail),
     temporary_request: draft.temporary_request?.trim() || null,
-    collected_amount: Number(draft.collected_amount ?? calculated.collectedAmount),
-    paid_to_company: Boolean(draft.paid_to_company),
+    collected_amount: projectExpectsRemittance(schedule) ? 0 : Number(draft.collected_amount ?? calculated.collectedAmount),
+    paid_to_company: projectExpectsRemittance(schedule) || Boolean(draft.paid_to_company),
     travel_allowance: Number(draft.travel_allowance ?? 0),
   };
 
@@ -225,16 +225,21 @@ export function defaultMailFlagsFromSchedule(schedule) {
   };
 }
 
+export function projectExpectsRemittance(schedule) {
+  return Boolean(schedule?.cleaning_project?.expects_company_remittance);
+}
+
 export function buildDefaultReportDraft(schedule) {
   const mailFlags = defaultMailFlagsFromSchedule(schedule);
   const clonedLines = cloneSchedulePricingLines(schedule);
   const hasLineInvoice = clonedLines.some((line) => lineHasInvoice(line));
   const hasTax = Boolean(schedule?.needs_invoice) || hasLineInvoice;
+  const paidToCompany = projectExpectsRemittance(schedule);
   const calculated = calculateEmployeeReportDraft(schedule, {
     completed_units: schedule?.ac_units ?? 1,
     has_tax: hasTax,
     ...mailFlags,
-    paid_to_company: false,
+    paid_to_company: paidToCompany,
   });
 
   return {
@@ -243,8 +248,8 @@ export function buildDefaultReportDraft(schedule) {
     has_tax: hasTax,
     ...mailFlags,
     temporary_request: '',
-    collected_amount: String(calculated.collectedAmount),
-    paid_to_company: false,
+    collected_amount: paidToCompany ? '0' : String(calculated.collectedAmount),
+    paid_to_company: paidToCompany,
     pricing_lines: clonedLines,
   };
 }

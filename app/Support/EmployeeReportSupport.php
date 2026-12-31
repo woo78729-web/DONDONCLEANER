@@ -131,7 +131,13 @@ class EmployeeReportSupport
         $hasTax = (bool) ($input['has_tax'] ?? false);
         $needsInvoiceAndMail = (bool) ($input['needs_invoice_and_mail'] ?? false);
         $needsReceiptAndMail = (bool) ($input['needs_receipt_and_mail'] ?? false);
-        $paidToCompany = (bool) ($input['paid_to_company'] ?? false);
+        $schedule->loadMissing('cleaningProject');
+        $projectRemittance = (bool) ($schedule->cleaningProject?->expects_company_remittance ?? false);
+        $paidToCompany = $projectRemittance || (bool) ($input['paid_to_company'] ?? false);
+
+        if ($projectRemittance) {
+            $input['collected_amount'] = 0;
+        }
 
         if ($needsInvoiceAndMail && $needsReceiptAndMail) {
             throw new \InvalidArgumentException('發票寄信與收據寄信不可同時勾選');

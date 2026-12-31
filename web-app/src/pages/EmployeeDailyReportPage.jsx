@@ -10,6 +10,7 @@ import { api } from '../api/client';
 import {
   buildDefaultReportDraft,
   buildReportPayload,
+  projectExpectsRemittance,
   calculateEmployeeReportDraft,
   ensureMismatchPricingLines,
   syncDraftFromPricingLines,
@@ -165,6 +166,7 @@ function EmployeeReportForm({
         <input
           type="checkbox"
           checked={draft.paid_to_company}
+          disabled={projectExpectsRemittance(schedule)}
           onChange={(event) => updateDraft({ paid_to_company: event.target.checked })}
         />
         <span>客戶匯款給公司（宏逸帳戶）</span>

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\CleaningProject;
+use App\Models\CompanyRemittance;
 use App\Models\DailyReport;
 use App\Models\DailySchedule;
 use App\Models\User;
@@ -146,6 +147,109 @@ class ReportFilterApiTest extends TestCase
         );
     }
 
+    public function test_remittance_project_report_list_uses_full_project_amount_and_clears_cash(): void
+    {
+        $admin = User::query()->create([
+            'account' => 'admin1',
+            'password' => Hash::make('password123'),
+            'name' => '管理員',
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $cashEmployee = User::query()->create([
+            'account' => 'emp-cash',
+            'password' => Hash::make('password123'),
+            'name' => '楊智鈞',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $remittanceEmployee = User::query()->create([
+            'account' => 'emp-remit',
+            'password' => Hash::make('password123'),
+            'name' => '李軒軒',
+            'role' => 'employee',
+            'is_active' => true,
+            'rules_accepted_at' => now(),
+            'must_change_password' => false,
+        ]);
+
+        $project = CleaningProject::query()->create([
+            'project_code' => 'P261126-PTY6',
+            'status' => CleaningProject::STATUS_IN_PROGRESS,
+            'customer_name' => '綠島客戶',
+            'customer_phone' => '0912345678',
+            'customer_address' => '台東縣綠島鄉柴口61-32號',
+            'customer_source' => 'phone',
+            'total_ac_units' => 42,
+            'ac_units' => 42,
+            'unit_price' => 1300,
+            'cleaning_price' => 54600,
+            'pricing_lines' => [['ac_units' => 42, 'unit_price' => 1300]],
+            'expects_company_remittance' => true,
+            'planned_start_date' => '2026-12-07',
+            'planned_end_date' => '2026-12-07',
+        ]);
+
+        $this->createProjectReport($project, $cashEmployee, '2026-12-07', 23, 29900, 1300);
+
+        $remittanceSchedule = DailySchedule::query()->create($this->scheduleAttributes([
+            'user_id' => $remittanceEmployee->id,
+            'work_date' => '2026-12-07',
+            'cleaning_project_id' => $project->id,
+            'schedule_kind' => CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
+            'ac_units' => 19,
+            'unit_price' => 1300,
+            'cleaning_price' => 24700,
+            'pricing_lines' => [['ac_units' => 19, 'unit_price' => 1300]],
+            'customer_address' => '台東縣綠島鄉柴口61-32號',
+        ]));
+
+        $remittanceReport = DailyReport::query()->create([
+            'schedule_id' => $remittanceSchedule->id,
+            'planned_units' => 19,
+            'completed_units' => 19,
+            'collected_amount' => 0,
+            'paid_to_company' => true,
+        ]);
+
+        CompanyRemittance::query()->create([
+            'report_id' => $remittanceReport->id,
+            'cleaning_project_id' => $project->id,
+            'amount' => 24700,
+            'status' => CompanyRemittance::STATUS_PENDING,
+            'expected_remittance_date' => '2026-12-07',
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $response = $this->getJson('/api/admin/reports?date_from=2026-12-07&date_to=2026-12-07')
+            ->assertOk()
+            ->assertJsonPath('data.summary.total_reports', 1)
+            ->assertJsonPath('data.summary.total_completed_units', 42)
+            ->assertJsonPath('data.summary.total_collected_amount', 54600);
+
+        $projectRow = collect($response->json('data.reports'))->firstWhere('is_project_total', true);
+        $cashReport = DailyReport::query()
+            ->whereHas('dailySchedule', fn ($query) => $query->where('user_id', $cashEmployee->id))
+            ->first();
+
+        $this->assertNotNull($projectRow);
+        $this->assertSame(54600, (int) $projectRow['total_amount']);
+        $this->assertSame(0, (int) $projectRow['employee_received']);
+        $this->assertSame(54600, (int) $projectRow['company_inbound_amount']);
+        $this->assertTrue((bool) $projectRow['paid_to_company']);
+        $this->assertTrue((bool) $cashReport?->paid_to_company);
+        $this->assertSame(0, (int) $cashReport?->collected_amount);
+        $this->assertSame(54600, (int) CompanyRemittance::query()->where('cleaning_project_id', $project->id)->value('amount'));
+        $this->assertTrue(
+            collect($projectRow['member_reports'])->every(fn (array $member) => (int) $member['employee_received'] === 0),
+        );
+    }
+
     private function createReport(User $employee, string $workDate, int $units, int $amount): void
     {
         $schedule = DailySchedule::query()->create($this->scheduleAttributes([
@@ -166,6 +270,7 @@ class ReportFilterApiTest extends TestCase
         string $workDate,
         int $units,
         int $amount,
+        int $unitPrice = 1000,
     ): void {
         $schedule = DailySchedule::query()->create($this->scheduleAttributes([
             'user_id' => $employee->id,
@@ -173,8 +278,9 @@ class ReportFilterApiTest extends TestCase
             'cleaning_project_id' => $project->id,
             'schedule_kind' => CleaningProject::SCHEDULE_KIND_ASSIGNMENT,
             'ac_units' => $units,
+            'unit_price' => $unitPrice,
             'cleaning_price' => $amount,
-            'pricing_lines' => [['ac_units' => $units, 'unit_price' => 1000]],
+            'pricing_lines' => [['ac_units' => $units, 'unit_price' => $unitPrice]],
         ]));
 
         DailyReport::query()->create([

@@ -15,7 +15,7 @@ class EmployeeScheduleSupport
         return [
             'user:id,name,account,role,is_active,avatar_path',
             'dailyReport',
-            'cleaningProject:id,project_code,title,status,planned_start_date,planned_end_date,total_ac_units',
+            'cleaningProject:id,project_code,title,status,planned_start_date,planned_end_date,total_ac_units,expects_company_remittance',
         ];
     }
 

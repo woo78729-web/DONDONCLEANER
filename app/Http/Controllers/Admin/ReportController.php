@@ -20,6 +20,10 @@ class ReportController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validated = ReportFilter::validate($request);
+        CompanyRemittanceSupport::healProjectRemittanceReportsBetween(
+            $validated['date_from'] ?? null,
+            $validated['date_to'] ?? null,
+        );
         $query = ReportFilter::apply($validated);
         $collapsed = ReportFilter::collapseForAdminList($query->get());
         $summary = ReportFilter::summarizeCollapsed($collapsed);
@@ -228,6 +232,10 @@ class ReportController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $validated = ReportFilter::validate($request, includePagination: false);
+        CompanyRemittanceSupport::healProjectRemittanceReportsBetween(
+            $validated['date_from'] ?? null,
+            $validated['date_to'] ?? null,
+        );
         $reports = ReportFilter::collapseForAdminList(ReportFilter::apply($validated)->get());
 
         $filename = 'daily-reports-'.now()->format('Ymd-His').'.csv';

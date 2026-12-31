@@ -141,18 +141,30 @@ class CompanyRemittanceSupport
 
     public static function healProjectRemittanceReports(int $year, int $month): void
     {
-        $projectIds = collect();
+        $from = sprintf('%04d-%02d-01', $year, $month);
+        $to = date('Y-m-t', strtotime($from));
 
+        self::healProjectRemittanceReportsBetween($from, $to);
+    }
+
+    public static function healProjectRemittanceReportsBetween(?string $dateFrom, ?string $dateTo): void
+    {
         DailyReport::query()
             ->with(['dailySchedule.cleaningProject'])
             ->where('paid_to_company', false)
-            ->whereHas('dailySchedule', function ($query) use ($year, $month) {
-                $query->whereYear('work_date', $year)
-                    ->whereMonth('work_date', $month)
-                    ->whereHas('cleaningProject', fn ($project) => $project->where('expects_company_remittance', true));
+            ->whereHas('dailySchedule', function ($query) use ($dateFrom, $dateTo) {
+                if ($dateFrom) {
+                    $query->whereDate('work_date', '>=', $dateFrom);
+                }
+
+                if ($dateTo) {
+                    $query->whereDate('work_date', '<=', $dateTo);
+                }
+
+                $query->whereHas('cleaningProject', fn ($project) => $project->where('expects_company_remittance', true));
             })
             ->get()
-            ->each(function (DailyReport $report) use ($projectIds) {
+            ->each(function (DailyReport $report) {
                 EmployeeReportSupport::resyncFromSchedule(
                     $report,
                     [
@@ -161,14 +173,19 @@ class CompanyRemittanceSupport
                     ],
                     false,
                 );
-
-                if ($report->dailySchedule?->cleaning_project_id) {
-                    $projectIds->push($report->dailySchedule->cleaning_project_id);
-                }
             });
 
         CleaningProject::query()
-            ->whereIn('id', $projectIds->unique()->values())
+            ->where('expects_company_remittance', true)
+            ->whereHas('schedules', function ($query) use ($dateFrom, $dateTo) {
+                if ($dateFrom) {
+                    $query->whereDate('work_date', '>=', $dateFrom);
+                }
+
+                if ($dateTo) {
+                    $query->whereDate('work_date', '<=', $dateTo);
+                }
+            })
             ->get()
             ->each(fn (CleaningProject $project) => self::syncForProject($project));
     }
